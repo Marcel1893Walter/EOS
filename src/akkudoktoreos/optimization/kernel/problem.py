@@ -75,6 +75,10 @@ class PlanningProblem:
         tail_feed_in_tariff_per_wh: Feed-in tariff after the horizon [EUR/Wh].
         direct_marketing: Feed-in under direct marketing: negative tariff exports nothing,
             batteries may export to the grid at a positive tariff.
+        growatt_switch_enabled: Whether the Growatt path is switchable per slot. Off by default;
+            then the plan is unchanged and the fields below are not used.
+        pv_growatt_wh: Part of pv_wh produced by the Growatt planes [Wh], per slot.
+        growatt_feed_in_tariff_per_wh: Remuneration of the Growatt path when it feeds in [EUR/Wh].
     """
 
     slot_duration_h: float
@@ -95,6 +99,9 @@ class PlanningProblem:
     tail_load_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
     tail_import_price_per_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
     tail_feed_in_tariff_per_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    growatt_switch_enabled: bool = False
+    pv_growatt_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    growatt_feed_in_tariff_per_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
     def __post_init__(self) -> None:
         """Validate the data and prepare the arrays of the compiled kernel."""
@@ -156,6 +163,20 @@ class PlanningProblem:
                 raise ValueError(
                     f"A thermal device covers {unit.slots} slots, the problem has {slots}."
                 )
+        object.__setattr__(
+            self, "pv_growatt_wh", _series(self.pv_growatt_wh, "pv_growatt_wh")
+        )
+        object.__setattr__(
+            self,
+            "growatt_feed_in_tariff_per_wh",
+            _series(self.growatt_feed_in_tariff_per_wh, "growatt_feed_in_tariff_per_wh"),
+        )
+        if self.growatt_switch_enabled:
+            for name in ("pv_growatt_wh", "growatt_feed_in_tariff_per_wh"):
+                if len(getattr(self, name)) != slots:
+                    raise ValueError(f"{name} must have {slots} values like pv_wh.")
+            if np.any(self.pv_growatt_wh > self.pv_wh + 1e-9):
+                raise ValueError("pv_growatt_wh cannot exceed the total pv_wh.")
         object.__setattr__(self, "_kernel_cache", None)
 
     @property
