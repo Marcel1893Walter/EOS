@@ -8,7 +8,7 @@ would be read; everything else comes from the configuration.
 """
 
 from datetime import datetime
-from typing import Annotated, Optional
+from typing import Annotated, Any, Optional
 
 import numpy as np
 from pydantic import ConfigDict, Field
@@ -196,7 +196,10 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
         load = await series(supplied.total_load, "loadforecast_power_w", energy=True)
         prices = await series(supplied.electricity_price_per_wh, "elecprice_marketprice_wh")
         tariffs = await series(supplied.feed_in_tariff_per_wh, "feed_in_tariff_wh")
-        return slice_forecasts(grid, pv, load, prices, tariffs)
+        pv_growatt = None
+        if self.config.feedintariff.growatt_switch_enabled:
+            pv_growatt = await series(None, "pvforecast_ac_power_growatt", energy=True)
+        return slice_forecasts(grid, pv, load, prices, tariffs, pv_growatt=pv_growatt)
 
     def _problem(
         self,
@@ -213,6 +216,24 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
         if fraction < 1.0:
             pv[0] *= fraction
             load[0] *= fraction
+        growatt_kwargs: dict[str, Any] = {}
+        if self.config.feedintariff.growatt_switch_enabled:
+            tariff_eur_per_kwh = self.config.feedintariff.growatt_feed_in_tariff_eur_per_kwh
+            if tariff_eur_per_kwh is None:
+                raise ValueError(
+                    "feedintariff.growatt_feed_in_tariff_eur_per_kwh is required when "
+                    "feedintariff.growatt_switch_enabled is true."
+                )
+            if forecasts.pv_growatt_wh is None:
+                raise ValueError("The Growatt PV series is missing for the switch.")
+            growatt = forecasts.pv_growatt_wh[:control].copy()
+            if fraction < 1.0:
+                growatt[0] *= fraction
+            growatt_kwargs = {
+                "growatt_switch_enabled": True,
+                "pv_growatt_wh": growatt,
+                "growatt_feed_in_tariff_per_wh": np.full(control, tariff_eur_per_kwh / 1000.0),
+            }
         limits = self.config.devices.grid_connection
         return PlanningProblem(
             slot_duration_h=grid.slot_duration_h,
@@ -229,6 +250,7 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
             grid=GridConnection(limits.import_limit_w, limits.export_limit_w),
             first_slot_fraction=fraction,
             direct_marketing=bool(self.config.feedintariff.direct_marketing_enabled),
+            **growatt_kwargs,
             tail_pv_wh=forecasts.pv_wh[control:],
             tail_load_wh=forecasts.load_wh[control:],
             tail_import_price_per_wh=forecasts.price_per_wh[control:],

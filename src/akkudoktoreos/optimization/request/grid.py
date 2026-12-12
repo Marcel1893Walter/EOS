@@ -138,6 +138,7 @@ class Forecasts:
         price_per_wh: Import price per slot [EUR/Wh].
         tariff_per_wh: Feed-in tariff per slot [EUR/Wh].
         control_slots: Length of the control part.
+        pv_growatt_wh: Growatt share of pv_wh per slot [Wh]; None without the Growatt switch.
         midnight_series: Original common-length series from midnight for compatibility responses.
         tail_limited_by: Series that end before the requested tail, only for reports.
         display_temperatures: Optional display series supplied to the compatibility endpoint.
@@ -148,6 +149,7 @@ class Forecasts:
     price_per_wh: np.ndarray
     tariff_per_wh: np.ndarray
     control_slots: int
+    pv_growatt_wh: Optional[np.ndarray] = None
     midnight_series: Optional[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = None
     tail_limited_by: tuple[str, ...] = ()
     display_temperatures: Optional[tuple[Optional[float], ...]] = None
@@ -213,8 +215,11 @@ def slice_forecasts(
     load: np.ndarray,
     prices: np.ndarray,
     tariffs: np.ndarray,
+    pv_growatt: Optional[np.ndarray] = None,
 ) -> Forecasts:
     """Check the series and cut them to the control horizon plus the effective tail.
+
+    ``pv_growatt`` is the Growatt share of ``pv`` and is only cut to the same length.
 
     Raises:
         ValueError: For an empty forecast, one that does not cover the control horizon,
@@ -233,11 +238,14 @@ def slice_forecasts(
         if finite_prefix(np.asarray(values, dtype=float), grid.first, stop) < stop
     )
     length = min(len(pv), len(load), len(prices), len(tariffs))
+    if pv_growatt is not None:
+        length = min(length, len(pv_growatt))
     if not length:
         raise ValueError("Forecast series must be nonempty.")
     pv, load, prices, tariffs = (
         np.asarray(v[:length], dtype=float) for v in (pv, load, prices, tariffs)
     )
+    growatt = None if pv_growatt is None else np.asarray(pv_growatt[:length], dtype=float)
     first = grid.first
     last = first + grid.control_slots
     if length < last:
@@ -280,6 +288,7 @@ def slice_forecasts(
         price_per_wh=prices[first:stop].copy(),
         tariff_per_wh=tariffs[first:stop].copy(),
         control_slots=grid.control_slots,
+        pv_growatt_wh=None if growatt is None else growatt[first:stop].copy(),
         midnight_series=(pv, load, prices, tariffs),
         tail_limited_by=limiting,
     )
