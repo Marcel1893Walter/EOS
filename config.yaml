@@ -5,11 +5,11 @@
 # The Akkudoktor-EOS add-on repo is special because there is only one add-on and it is in
 # the root directory (no add-on folder as usual).
 
-name: "Akkudoktor-EOS"
+name: "Akkudoktor-EOS Growatt-Test"
 version: "0.4.0rc7"
-slug: "eos"
-description: "Akkudoktor-EOS add-on"
-url: "https://github.com/Akkudoktor-EOS/EOS"
+slug: "eos_growatt"
+description: "Akkudoktor-EOS Testbuild mit Growatt-Umschaltung (Fork)"
+url: "https://github.com/Marcel1893Walter/EOS"
 
 arch:
   - aarch64
