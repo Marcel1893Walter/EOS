@@ -1,6 +1,6 @@
 """PV forecast module for PV power predictions."""
 
-from typing import Any, List, Optional, Self
+from typing import Any, List, Literal, Optional, Self
 
 from pydantic import Field, computed_field, field_validator, model_validator
 
@@ -56,6 +56,11 @@ class PVForecastPlaneSetting(SettingsBaseModel):
     parameters_estimated: bool = Field(
         default=False,
         description="Geometry and peak power are effective fitted model estimates, not verified nameplate data.",
+    )
+    supply_group: Optional[Literal["deye", "growatt"]] = Field(
+        default=None,
+        examples=[None, "deye"],
+        description="Inverter path this plane feeds. Its power is also published as its own series (pvforecast_ac_power_<group>) so the planner can exclude planes whose power does not reach the battery.",
     )
     correction_group: Optional[str] = Field(
         default=None,

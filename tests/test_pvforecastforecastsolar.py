@@ -295,3 +295,41 @@ def test_planes_are_integrated_before_summing(config_eos):
     with patch("requests.get", side_effect=[_http(first), _http({})]):
         body = pv._request_forecast(force_update=True)  # type: ignore[call-arg]
     assert all(math.isnan(value) for value in body["watts"].values())
+
+
+def test_supply_groups_are_summed_separately(config_eos):
+    """Planes tagged deye/growatt get their own series; the total still sums all planes."""
+    _config(
+        config_eos,
+        planes=[
+            {"surface_tilt": 30.0, "surface_azimuth": 180.0, "peakpower": 5.0, "supply_group": "deye"},
+            {"surface_tilt": 30.0, "surface_azimuth": 180.0, "peakpower": 3.0, "supply_group": "growatt"},
+            {"surface_tilt": 30.0, "surface_azimuth": 90.0, "peakpower": 2.0, "supply_group": "deye"},
+        ],
+    )
+    pv = PVForecastForecastSolar(
+        config=config_eos.load, start_datetime=pendulum.datetime(2025, 1, 1, tz="UTC")
+    )
+    responses = [
+        _http({"2025-01-01 12:00:00": 1000.0}),
+        _http({"2025-01-01 12:00:00": 300.0}),
+        _http({"2025-01-01 12:00:00": 200.0}),
+    ]
+    with patch("requests.get", side_effect=responses):
+        body = pv._request_forecast(force_update=True)  # type: ignore
+
+    total = list(body["watts"].values())
+    deye = list(body["groups"]["deye"].values())
+    growatt = list(body["groups"]["growatt"].values())
+    assert total and deye and growatt
+    assert total[0] == pytest.approx(1500.0)
+    assert deye[0] == pytest.approx(1200.0)
+    assert growatt[0] == pytest.approx(300.0)
+    assert deye[0] + growatt[0] == pytest.approx(total[0])
+
+
+def test_no_supply_group_keeps_group_series_empty(pvforecast_instance):
+    """Without supply_group no group series is produced (behaviour unchanged)."""
+    with patch("requests.get", return_value=_http({"2025-01-01 12:00:00": 1000.0})):
+        body = pvforecast_instance._request_forecast(force_update=True)  # type: ignore
+    assert body["groups"] == {}

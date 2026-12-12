@@ -22,6 +22,14 @@ class PVForecastDataRecord(PredictionRecord):
     pvforecast_ac_power: Optional[float] = Field(
         default=None, json_schema_extra={"description": "Total AC power (W)."}
     )
+    pvforecast_ac_power_deye: Optional[float] = Field(
+        default=None,
+        json_schema_extra={"description": "AC power (W) of planes with supply_group 'deye'."},
+    )
+    pvforecast_ac_power_growatt: Optional[float] = Field(
+        default=None,
+        json_schema_extra={"description": "AC power (W) of planes with supply_group 'growatt'."},
+    )
 
 
 PVForecastDataRecordT = TypeVar("PVForecastDataRecordT", bound=PVForecastDataRecord)

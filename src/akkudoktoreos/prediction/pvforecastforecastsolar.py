@@ -171,6 +171,7 @@ class PVForecastForecastSolar(PVForecastProvider):
             raise ValueError("PVForecastForecastSolar needs at least one pvforecast.planes entry")
 
         plane_power: list[dict[int, float]] = []
+        plane_groups: list[Optional[str]] = []
         for plane in planes:
             url = self._plane_url(plane)
             logger.debug(f"Requesting Forecast.Solar estimate: {url}")
@@ -184,19 +185,30 @@ class PVForecastForecastSolar(PVForecastProvider):
             timezone = (data.get("message", {}).get("info", {}) or {}).get("timezone")
             watts = (data.get("result", {}) or {}).get("watts", {}) or {}
             plane_power.append(self._interval_power(watts, timezone))
+            plane_groups.append(plane.supply_group)
 
         # Align before adding: planes can have different sunrise/sunset timestamps.
         # Missing coverage on any plane must not become a valid partial plant forecast.
-        stamps = sorted({stamp for power in plane_power for stamp in power})
-        summed = {
-            to_datetime(stamp, in_timezone="UTC").isoformat(): sum(
-                power.get(stamp, math.nan) for power in plane_power
+        def sum_planes(members: list[dict[int, float]]) -> dict[str, float]:
+            stamps = sorted({stamp for power in members for stamp in power})
+            return {
+                to_datetime(stamp, in_timezone="UTC").isoformat(): sum(
+                    power.get(stamp, math.nan) for power in members
+                )
+                for stamp in stamps
+            }
+
+        summed = sum_planes(plane_power)
+        # Per supply group (deye / growatt): the same sums over the planes of that group only.
+        groups: dict[str, dict[str, float]] = {
+            group: sum_planes(
+                [power for power, g in zip(plane_power, plane_groups) if g == group]
             )
-            for stamp in stamps
+            for group in sorted({g for g in plane_groups if g})
         }
 
         self.update_datetime = to_datetime(in_timezone=self.config.general.timezone)
-        return {"timezone": "UTC", "watts": summed}
+        return {"timezone": "UTC", "watts": summed, "groups": groups}
 
     async def _update_data(self, force_update: Optional[bool] = False) -> None:
         """Update forecast data in the PVForecastDataRecord format."""
@@ -218,6 +230,7 @@ class PVForecastForecastSolar(PVForecastProvider):
             start = min(self._to_utc_datetime(ts, timezone) for ts in watts)
             await self.delete_by_datetime(start_datetime=None if legacy else start)
 
+        group_watts: dict[str, dict[str, float]] = body.get("groups", {}) or {}
         count = 0
         for ts, power_w in sorted(watts.items()):
             try:
@@ -226,10 +239,12 @@ class PVForecastForecastSolar(PVForecastProvider):
                 logger.warning(f"Forecast.Solar: skipping unparseable timestamp {ts!r}: {e}")
                 continue
             value = float(power_w)
-            await self.update_value(
-                date,
-                {"pvforecast_ac_power": value, "pvforecast_dc_power": value},
-            )
+            fields: dict[str, float] = {"pvforecast_ac_power": value, "pvforecast_dc_power": value}
+            for group, series in group_watts.items():
+                group_power = series.get(ts)
+                if group_power is not None and not math.isnan(group_power):
+                    fields[f"pvforecast_ac_power_{group}"] = float(group_power)
+            await self.update_value(date, fields)
             count += 1
 
         logger.debug(f"Updated pvforecast from Forecast.Solar with {count} entries.")
