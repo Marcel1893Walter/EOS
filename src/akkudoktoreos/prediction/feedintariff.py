@@ -35,6 +35,21 @@ class FeedInTariffCommonSettings(SettingsBaseModel):
         ),
     )
 
+    growatt_switch_enabled: bool = Field(
+        default=False,
+        description=(
+            "Let the planner switch the Growatt path between self-consumption (feeds the battery) "
+            "and feed-in per slot. Off by default: the plan is unchanged."
+        ),
+    )
+
+    growatt_feed_in_tariff_eur_per_kwh: Optional[float] = Field(
+        default=None,
+        ge=0.0,
+        description="Feed-in tariff of the Growatt path when it feeds in [EUR/kWh]. Needed when growatt_switch_enabled is true.",
+        examples=[0.11, None],
+    )
+
     provider: Optional[str] = Field(
         default=None,
         json_schema_extra={
