@@ -51,7 +51,7 @@ from akkudoktoreos.devices.devicesabc import (
     BatteryOperationMode,
 )
 from akkudoktoreos.optimization.kernel.problem import Plan
-from akkudoktoreos.optimization.kernel.simulate import SimulationResult
+from akkudoktoreos.optimization.kernel.simulate import SimulationResult, switch_state_of
 from akkudoktoreos.optimization.objective import ObjectiveBreakdown
 from akkudoktoreos.optimization.optimization import OptimizationSolution
 from akkudoktoreos.optimization.request.task import PlanningTask
@@ -340,6 +340,10 @@ def solution_frames(
             frame[f"{device}_{mode.lower()}_op_factor"] = [
                 1.0 if m == mode else 0.0 for m, _ in modes
             ]
+    # Growatt switch: 1 = the Growatt path feeds in, 0 = self use. Absent without the switch.
+    growatt_state = switch_state_of(task.problem, plan)
+    if growatt_state is not None:
+        frame["growatt_switch_state"] = growatt_state.tolist()
     # Old solution entities remain usable when their unqualified device is unique.
     if len(task.battery_ids) <= 1:
 

@@ -3,9 +3,11 @@
 They exist for a single battery only. Home Assistant can publish each column as an entity.
 """
 
+from dataclasses import replace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from test_ohmrakel42ems import ems_world  # noqa: F401  (registers the fixture)
@@ -208,3 +210,28 @@ def _column(frame: dict[str, Any], name: str) -> list[float]:
     """Return a column of a serialized solution frame in the order of its rows."""
     rows = frame["data"]
     return [float(rows[key][name]) for key in sorted(rows)]
+
+
+@pytest.mark.asyncio
+async def test_the_growatt_switch_state_is_a_column_only_with_the_switch(
+    config_eos: ConfigEOS, fake_measurement: Any
+) -> None:
+    task = await task_of(config_eos, 3600)
+    plan = Plan.idle(task.problem)
+    frame, _ = solution_frames(task, plan, simulate(task.problem, plan))
+    assert "growatt_switch_state" not in frame
+
+    slots = task.problem.slots
+    switched = replace(
+        task,
+        problem=replace(
+            task.problem,
+            growatt_switch_enabled=True,
+            pv_growatt_wh=task.problem.pv_wh * 0.3,
+            growatt_feed_in_tariff_per_wh=np.full(slots, 1.1e-4),
+        ),
+    )
+    plan = Plan.idle(switched.problem)
+    plan.growatt_switch_state = np.array([float(slot % 2) for slot in range(slots)])
+    frame, _ = solution_frames(switched, plan, simulate(switched.problem, plan))
+    assert frame["growatt_switch_state"].tolist() == plan.growatt_switch_state.tolist()
