@@ -45,3 +45,15 @@ def test_tank_limits_come_from_the_settings() -> None:
     tank = water_heater_fields(settings, 40.0, np.ones(1))["tank"]
     assert (tank.min_c, tank.target_c, tank.max_c) == (30.0, 60.0, 70.0)
     assert tank.volume_l == 261.0
+
+
+def test_loss_and_ambient_come_from_the_settings() -> None:
+    settings = _settings(loss_w_per_k=2.5, ambient_c=18.0)
+    tank = water_heater_fields(settings, 40.0, np.ones(1))["tank"]
+    assert tank.loss_w_per_k == 2.5
+    assert tank.ambient_c == 18.0
+
+
+def test_loss_defaults_to_zero() -> None:
+    tank = water_heater_fields(_settings(), 40.0, np.ones(1))["tank"]
+    assert tank.loss_w_per_k == 0.0

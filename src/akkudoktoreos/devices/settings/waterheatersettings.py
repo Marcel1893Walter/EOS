@@ -56,6 +56,17 @@ class WaterHeaterSettings(DevicesBaseSettings):
         allow_inf_nan=False,
         description="Share of electrical input energy that ends up as stored heat.",
     )
+    loss_w_per_k: float = Field(
+        default=0.0,
+        ge=0,
+        allow_inf_nan=False,
+        description="Heat loss of the tank to the ambient [W/K]. Zero means no loss modelled.",
+    )
+    ambient_c: float = Field(
+        default=20.0,
+        allow_inf_nan=False,
+        description="Ambient temperature of the tank for the heat loss [°C].",
+    )
     temperature_min_c: float = Field(default=10.0, allow_inf_nan=False)
     temperature_max_c: float = Field(default=75.0, allow_inf_nan=False)
     target_temperature_c: float = Field(default=65.0, allow_inf_nan=False)

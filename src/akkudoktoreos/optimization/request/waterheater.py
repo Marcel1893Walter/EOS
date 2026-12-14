@@ -46,6 +46,8 @@ def water_heater_fields(
             min_c=settings.temperature_min_c,
             target_c=settings.target_temperature_c,
             max_c=settings.temperature_max_c,
+            loss_w_per_k=settings.loss_w_per_k,
+            ambient_c=settings.ambient_c,
         ),
     }
 
