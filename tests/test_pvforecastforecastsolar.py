@@ -310,10 +310,25 @@ def test_supply_groups_are_summed_separately(config_eos):
     pv = PVForecastForecastSolar(
         config=config_eos.load, start_datetime=pendulum.datetime(2025, 1, 1, tz="UTC")
     )
+    # Hourly daylight curve with explicit zeros at both ends. Forecast.Solar samples are
+    # at most one hour apart; wider gaps are not integrated and would stay NaN.
+    daylight = {
+        "2025-01-01 06:00:00": 0.0,
+        "2025-01-01 07:00:00": 300.0,
+        "2025-01-01 08:00:00": 1000.0,
+        "2025-01-01 09:00:00": 1500.0,
+        "2025-01-01 10:00:00": 2000.0,
+        "2025-01-01 11:00:00": 2000.0,
+        "2025-01-01 12:00:00": 1500.0,
+        "2025-01-01 13:00:00": 1000.0,
+        "2025-01-01 14:00:00": 300.0,
+        "2025-01-01 15:00:00": 0.0,
+    }
+    # Two deye planes carry X, the growatt plane carries X / 2, so deye = 2X and growatt = X / 2.
     responses = [
-        _http({"2025-01-01 12:00:00": 1000.0}),
-        _http({"2025-01-01 12:00:00": 300.0}),
-        _http({"2025-01-01 12:00:00": 200.0}),
+        _http(daylight),
+        _http({ts: watts / 2 for ts, watts in daylight.items()}),
+        _http(daylight),
     ]
     with patch("requests.get", side_effect=responses):
         body = pv._request_forecast(force_update=True)  # type: ignore
@@ -322,10 +337,10 @@ def test_supply_groups_are_summed_separately(config_eos):
     deye = list(body["groups"]["deye"].values())
     growatt = list(body["groups"]["growatt"].values())
     assert total and deye and growatt
-    assert total[0] == pytest.approx(1500.0)
-    assert deye[0] == pytest.approx(1200.0)
-    assert growatt[0] == pytest.approx(300.0)
-    assert deye[0] + growatt[0] == pytest.approx(total[0])
+    assert len(total) == len(deye) == len(growatt)
+    for total_wh, deye_wh, growatt_wh in zip(total, deye, growatt):
+        assert growatt_wh == pytest.approx(deye_wh / 4)
+        assert total_wh == pytest.approx(deye_wh + growatt_wh)
 
 
 def test_no_supply_group_keeps_group_series_empty(pvforecast_instance):
