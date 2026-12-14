@@ -79,6 +79,8 @@ class PlanningProblem:
             then the plan is unchanged and the fields below are not used.
         pv_growatt_wh: Part of pv_wh produced by the Growatt planes [Wh], per slot.
         growatt_feed_in_tariff_per_wh: Remuneration of the Growatt path when it feeds in [EUR/Wh].
+        growatt_switch_state: Fixed switch decision per slot: 0 = Growatt path for self use,
+            1 = Growatt path feeds in. None leaves the decision open (not optimized yet).
     """
 
     slot_duration_h: float
@@ -102,6 +104,7 @@ class PlanningProblem:
     growatt_switch_enabled: bool = False
     pv_growatt_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
     growatt_feed_in_tariff_per_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    growatt_switch_state: Optional[np.ndarray] = None
 
     def __post_init__(self) -> None:
         """Validate the data and prepare the arrays of the compiled kernel."""
@@ -177,6 +180,15 @@ class PlanningProblem:
                     raise ValueError(f"{name} must have {slots} values like pv_wh.")
             if np.any(self.pv_growatt_wh > self.pv_wh + 1e-9):
                 raise ValueError("pv_growatt_wh cannot exceed the total pv_wh.")
+        if self.growatt_switch_state is not None:
+            if not self.growatt_switch_enabled:
+                raise ValueError("growatt_switch_state needs growatt_switch_enabled.")
+            state = np.asarray(self.growatt_switch_state, dtype=float)
+            if state.shape != (slots,):
+                raise ValueError(f"growatt_switch_state must have {slots} values like pv_wh.")
+            if not np.all(np.isin(state, (0.0, 1.0))):
+                raise ValueError("growatt_switch_state may only contain 0 or 1.")
+            object.__setattr__(self, "growatt_switch_state", state)
         object.__setattr__(self, "_kernel_cache", None)
 
     @property

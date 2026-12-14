@@ -254,13 +254,32 @@ def thermal_load_wh(problem: PlanningProblem, result: ThermalResult) -> np.ndarr
     return load
 
 
+def growatt_switch_effect(problem: PlanningProblem) -> tuple[np.ndarray, np.ndarray]:
+    """Split the Growatt switch decision into the PV of the battery path and the revenue.
+
+    With state 1 the Growatt planes feed in directly: their energy leaves the battery path
+    and earns the Growatt tariff. With state 0 or without a switch state nothing changes.
+
+    Args:
+        problem: The planning task.
+
+    Returns:
+        The PV that the battery path sees [Wh] and the Growatt feed-in revenue per slot [EUR].
+    """
+    if problem.growatt_switch_state is None:
+        return problem.pv_wh, np.zeros(problem.slots)
+    fed_in_wh = problem.growatt_switch_state * problem.pv_growatt_wh
+    return problem.pv_wh - fed_in_wh, fed_in_wh * problem.growatt_feed_in_tariff_per_wh
+
+
 def _kernel_arguments(
     problem: PlanningProblem, load: Optional[np.ndarray] = None
 ) -> tuple[Any, ...]:
     data = problem.kernel_arrays()
+    battery_pv_wh, _ = growatt_switch_effect(problem)
     return (
         data["constants"],
-        problem.pv_wh,
+        battery_pv_wh,
         problem.load_wh if load is None else load,
         problem.import_price_per_wh,
         problem.feed_in_tariff_per_wh,
@@ -344,6 +363,12 @@ def simulate(
     if start_slot == 0 and length > 0:
         scale[0] = problem.first_slot_fraction
     hours = slot_h * scale
+    # Growatt feed-in is booked outside the battery path, so add its revenue here.
+    _, growatt_revenue = growatt_switch_effect(problem)
+    growatt_eur = growatt_revenue[start_slot:] * scale
+    series[core.SR_REVENUE] += growatt_eur
+    totals[core.TO_REVENUE] += growatt_eur.sum()
+    totals[core.TO_BALANCE] -= growatt_eur.sum()
     # Power at the storage side: raw energy of the slot over the simulated hours.
     net_battery_wh = (
         device[:batteries, core.DV_CHARGE_RAW] - device[:batteries, core.DV_DISCHARGE_RAW]
@@ -466,6 +491,13 @@ def simulate_batch(problem: PlanningProblem, plans: list[Plan]) -> BatchResult:
         totals,
     )
     core.run_batch(*call)
+    if slots:
+        # Same Growatt revenue as ``simulate``; the batch always starts at slot 0.
+        _, growatt_revenue = growatt_switch_effect(problem)
+        growatt_eur = growatt_revenue.copy()
+        growatt_eur[0] *= problem.first_slot_fraction
+        totals[:, core.TO_REVENUE] += growatt_eur.sum()
+        totals[:, core.TO_BALANCE] -= growatt_eur.sum()
     return BatchResult(
         total_cost_eur=totals[:, core.TO_COST].copy(),
         total_revenue_eur=totals[:, core.TO_REVENUE].copy(),
