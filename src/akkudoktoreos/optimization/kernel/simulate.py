@@ -298,11 +298,15 @@ def heater_load_wh(problem: PlanningProblem) -> np.ndarray:
         problem: The planning task.
 
     Returns:
-        Energy per slot [Wh]; zero if the heater is off or has no decision.
+        Energy per slot [Wh] of the chosen level; zero if the heater is off or has no decision.
     """
     if not problem.heater_enabled or problem.heater_state is None:
         return np.zeros(problem.slots)
-    return problem.heater_state * problem.heater_power_wh
+    level1 = problem.heater_state == 1.0
+    level2 = problem.heater_state == 2.0
+    return np.where(level1, problem.heater_level1_wh, 0.0) + np.where(
+        level2, problem.heater_level2_wh, 0.0
+    )
 
 
 def _kernel_arguments(

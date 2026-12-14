@@ -73,26 +73,26 @@ def _series(values: Any, name: str) -> np.ndarray:
 
 
 def _heater_state(values: Any, slots: int, enabled: bool) -> np.ndarray:
-    """Return a heater decision as float array after checking it.
+    """Return a heater level decision as float array after checking it.
 
     Args:
-        values: The heater decision per slot.
+        values: The heater level per slot.
         slots: Number of slots of the planning task.
         enabled: Whether the heater is part of the task.
 
     Returns:
-        The decision as float array with one 0 or 1 per slot.
+        The levels as float array with one 0, 1 or 2 per slot.
 
     Raises:
-        ValueError: If the heater is disabled, the length is wrong or a value is not 0 or 1.
+        ValueError: If the heater is disabled, the length is wrong or a value is not 0, 1 or 2.
     """
     if not enabled:
         raise ValueError("heater_state needs heater_enabled.")
     state = np.asarray(values, dtype=float)
     if state.shape != (slots,):
         raise ValueError(f"heater_state must have {slots} values like pv_wh.")
-    if not np.all(np.isin(state, (0.0, 1.0))):
-        raise ValueError("heater_state values must be 0 or 1.")
+    if not np.all(np.isin(state, (0.0, 1.0, 2.0))):
+        raise ValueError("heater_state values must be 0, 1 or 2.")
     return state
 
 
@@ -133,9 +133,10 @@ class PlanningProblem:
         growatt_switch_state: Fixed switch decision per slot: 0 = Growatt path for self use,
             1 = Growatt path feeds in. None leaves the decision open (not optimized yet).
         heater_enabled: Whether the electric water heater is part of the task. Off by default.
-        heater_power_wh: Electrical energy of the heater per slot when it is on [Wh].
-        heater_state: Fixed heater decision per slot: 0 = off, 1 = on. None means no heater
-            decision is set; then the heater adds no load.
+        heater_level1_wh: Electrical energy per slot on the first heater level [Wh].
+        heater_level2_wh: Electrical energy per slot on the second heater level [Wh].
+        heater_state: Fixed heater level per slot: 0 = off, 1 = first level, 2 = second level.
+            None means no heater decision is set; then the heater adds no load.
         tank: Tank with a temperature model. If given with the heater enabled and no decision,
             the decision is planned for the lowest import price and stored in heater_state.
     """
@@ -163,7 +164,8 @@ class PlanningProblem:
     growatt_feed_in_tariff_per_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
     growatt_switch_state: Optional[np.ndarray] = None
     heater_enabled: bool = False
-    heater_power_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    heater_level1_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    heater_level2_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
     heater_state: Optional[np.ndarray] = None
     tank: Optional[TankParams] = None
 
@@ -249,12 +251,14 @@ class PlanningProblem:
                 "growatt_switch_state",
             )
             object.__setattr__(self, "growatt_switch_state", state)
-        object.__setattr__(self, "heater_power_wh", _series(self.heater_power_wh, "heater_power_wh"))
+        for name in ("heater_level1_wh", "heater_level2_wh"):
+            object.__setattr__(self, name, _series(getattr(self, name), name))
         if self.heater_enabled:
-            if len(self.heater_power_wh) != slots:
-                raise ValueError(f"heater_power_wh must have {slots} values like pv_wh.")
-            if np.any(self.heater_power_wh < 0):
-                raise ValueError("heater_power_wh cannot be negative.")
+            for name in ("heater_level1_wh", "heater_level2_wh"):
+                if len(getattr(self, name)) != slots:
+                    raise ValueError(f"{name} must have {slots} values like pv_wh.")
+                if np.any(getattr(self, name) < 0):
+                    raise ValueError(f"{name} cannot be negative.")
         if self.heater_state is not None:
             object.__setattr__(
                 self, "heater_state", _heater_state(self.heater_state, slots, self.heater_enabled)
@@ -264,7 +268,7 @@ class PlanningProblem:
             state, _ = plan_tank_heater(
                 start_c=self.tank.start_c,
                 volume_l=self.tank.volume_l,
-                heater_power_w=self.tank.heater_power_w,
+                level_power_w=self.tank.level_power_w,
                 efficiency=self.tank.efficiency,
                 slot_hours=hours,
                 cost_per_wh=self.import_price_per_wh,

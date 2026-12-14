@@ -1,10 +1,12 @@
-"""Plan the on/off heater decision of a water tank for the lowest cost.
+"""Plan the heater level per slot of a water tank for the lowest cost.
 
-Greedy planner on top of ``simulate_tank``. It first makes sure the tank never falls below
-its minimum temperature, then adds the cheapest remaining slots until the end temperature
-reaches the target. Costs are per Wh of electricity. This is a heuristic, not an exact
-optimum, and it ignores draw-off.
+Greedy planner on top of ``simulate_tank``. Levels are 0 (off), 1 and 2. It first makes sure
+the tank never falls below its minimum temperature, then raises the cheapest remaining slots
+until the end temperature reaches the target. A level with zero power is skipped. Costs are
+per Wh of electricity. This is a heuristic, not an exact optimum, and it ignores draw-off.
 """
+
+from typing import Optional
 
 import numpy as np
 
@@ -15,10 +17,18 @@ class InfeasibleTankPlanError(ValueError):
     """Raised when no heater decision keeps the tank within its limits."""
 
 
+def _raised(level: int, powers: tuple[float, float, float]) -> Optional[int]:
+    """Return the next available level above ``level``, or None if there is none."""
+    for candidate in range(level + 1, len(powers)):
+        if powers[candidate] > 0:
+            return candidate
+    return None
+
+
 def plan_tank_heater(
     start_c: float,
     volume_l: float,
-    heater_power_w: float,
+    level_power_w: tuple[float, float, float],
     efficiency: float,
     slot_hours: np.ndarray,
     cost_per_wh: np.ndarray,
@@ -28,12 +38,12 @@ def plan_tank_heater(
     loss_w_per_k: float = 0.0,
     ambient_c: float = 20.0,
 ) -> tuple[np.ndarray, TankResult]:
-    """Choose the heater on/off decision per slot for the lowest electricity cost.
+    """Choose the heater level per slot for the lowest electricity cost.
 
     Args:
         start_c: Tank temperature at the start of the horizon [°C].
         volume_l: Water volume of the tank [l].
-        heater_power_w: Electrical input power of the heater when on [W].
+        level_power_w: Electrical power of the levels off, level 1 and level 2 [W].
         efficiency: Share of the electrical input that becomes heat, in (0, 1].
         slot_hours: Length of each slot [h].
         cost_per_wh: Electricity cost per Wh in each slot [EUR/Wh].
@@ -44,7 +54,7 @@ def plan_tank_heater(
         ambient_c: Ambient temperature for the losses [°C].
 
     Returns:
-        The decision per slot (0 or 1) and the simulated tank for that decision.
+        The level per slot (0, 1 or 2) and the simulated tank for that decision.
 
     Raises:
         InfeasibleTankPlanError: If the minimum cannot be kept or the target cannot be reached.
@@ -58,31 +68,35 @@ def plan_tank_heater(
 
     def run() -> TankResult:
         return simulate_tank(
-            start_c, volume_l, heater_power_w, efficiency, state, slot_hours, max_c,
+            start_c, volume_l, level_power_w, efficiency, state, slot_hours, max_c,
             loss_w_per_k, ambient_c,
         )
 
-    # Phase 1: keep the minimum. Heat the cheapest slot that is still ahead of the violation.
-    for _ in range(n + 1):
+    def cheapest_raisable(slots: list[int]) -> Optional[int]:
+        options = [j for j in slots if _raised(int(state[j]), level_power_w) is not None]
+        return min(options, key=lambda j: cost[j]) if options else None
+
+    # Phase 1: keep the minimum. Raise the cheapest slot that is still ahead of the violation.
+    for _ in range(3 * n + 1):
         result = run()
         below = np.nonzero(result.temperature_c[1:] < min_c - 1e-9)[0]
         if below.size == 0:
             break
         k = int(below[0])
-        candidates = [j for j in range(k + 1) if state[j] == 0]
-        if not candidates:
+        j = cheapest_raisable(list(range(k + 1)))
+        if j is None:
             raise InfeasibleTankPlanError(f"Minimum {min_c} °C cannot be kept in slot {k}.")
-        state[min(candidates, key=lambda j: cost[j])] = 1.0
+        state[j] = _raised(int(state[j]), level_power_w)  # type: ignore[assignment]
     else:
         raise InfeasibleTankPlanError("Minimum could not be kept within the slot limit.")
 
-    # Phase 2: reach the target at the end with the cheapest remaining slots.
-    for _ in range(n + 1):
+    # Phase 2: reach the target at the end with the cheapest remaining raise.
+    for _ in range(3 * n + 1):
         result = run()
         if result.temperature_c[-1] >= target_c - 1e-9:
             return state.copy(), result
-        candidates = [j for j in range(n) if state[j] == 0]
-        if not candidates:
+        j = cheapest_raisable(list(range(n)))
+        if j is None:
             raise InfeasibleTankPlanError(f"Target {target_c} °C cannot be reached.")
-        state[min(candidates, key=lambda j: cost[j])] = 1.0
+        state[j] = _raised(int(state[j]), level_power_w)  # type: ignore[assignment]
     raise InfeasibleTankPlanError("Target could not be reached within the slot limit.")

@@ -1,16 +1,18 @@
-"""Single-node hot-water tank with an electric heater and a fixed on/off decision.
+"""Single-node hot-water tank with an electric heater with three levels.
 
-Step toward a tank device in the planning kernel. The tank has one temperature node.
-The heater is either fully on or off in each slot. A thermostat stops the heater at the
-maximum temperature. Heat losses go to a constant ambient temperature. Draw-off is not
-modelled. All functions here are pure numpy and do not decide anything.
+The tank has one temperature node. Each slot has a heater level: 0 = off, 1 = first power
+level, 2 = second power level (for example two and three phases). A thermostat stops the
+heater at the maximum temperature. Heat losses go to a constant ambient temperature.
+Draw-off is not modelled. The functions here do not decide anything.
 """
 
 from dataclasses import dataclass
+from typing import Sequence
 
 import numpy as np
 
 WH_PER_K_PER_LITRE = 4.186 / 3.6  # water: 4186 J/(kg K) and 1 litre = 1 kg, in Wh/(K)
+LEVELS = (0, 1, 2)
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,7 @@ class TankResult:
 def simulate_tank(
     start_c: float,
     volume_l: float,
-    heater_power_w: float,
+    level_power_w: Sequence[float],
     efficiency: float,
     state: np.ndarray,
     slot_hours: np.ndarray,
@@ -39,16 +41,16 @@ def simulate_tank(
     loss_w_per_k: float = 0.0,
     ambient_c: float = 20.0,
 ) -> TankResult:
-    """Simulate the tank temperature for a fixed on/off heater decision.
+    """Simulate the tank temperature for a fixed heater level per slot.
 
     Args:
         start_c: Tank temperature at the start of the horizon [°C].
         volume_l: Water volume of the tank [l].
-        heater_power_w: Electrical input power of the heater when on [W].
-        efficiency: Share of the electrical input that becomes heat in the water, in (0, 1].
-        state: Heater decision per slot, 0 = off, 1 = on.
+        level_power_w: Electrical power of the levels off, level 1 and level 2 [W].
+        efficiency: Share of the electrical input that becomes heat, in (0, 1].
+        state: Heater level per slot, 0, 1 or 2.
         slot_hours: Length of each slot [h].
-        max_c: Thermostat limit; the heater does not add heat at or above it [°C].
+        max_c: Thermostat limit; the heater adds no heat at or above it [°C].
         loss_w_per_k: Heat loss coefficient of the tank to the ambient [W/K].
         ambient_c: Ambient temperature for the losses [°C].
 
@@ -60,12 +62,15 @@ def simulate_tank(
     """
     state = np.asarray(state, dtype=float)
     slot_hours = np.asarray(slot_hours, dtype=float)
+    powers = np.asarray(level_power_w, dtype=float)
     if state.shape != slot_hours.shape:
         raise ValueError("state and slot_hours must have the same length.")
-    if not np.all(np.isin(state, (0.0, 1.0))):
-        raise ValueError("state values must be 0 or 1.")
-    if volume_l <= 0 or heater_power_w < 0 or not 0 < efficiency <= 1:
-        raise ValueError("volume_l must be positive, heater_power_w not negative, efficiency in (0, 1].")
+    if not np.all(np.isin(state, LEVELS)):
+        raise ValueError("state values must be 0, 1 or 2.")
+    if powers.shape != (3,) or np.any(powers < 0) or powers[0] != 0:
+        raise ValueError("level_power_w must be three powers, the first (off) being zero.")
+    if volume_l <= 0 or not 0 < efficiency <= 1:
+        raise ValueError("volume_l must be positive and efficiency in (0, 1].")
     capacity = volume_l * WH_PER_K_PER_LITRE
     n = len(state)
     temps = np.empty(n + 1)
@@ -74,8 +79,9 @@ def simulate_tank(
     electric = np.zeros(n)
     for k in range(n):
         t = temps[k]
-        on = state[k] > 0 and t < max_c
-        electric[k] = heater_power_w * slot_hours[k] if on else 0.0
+        level = int(state[k])
+        on = level > 0 and t < max_c
+        electric[k] = powers[level] * slot_hours[k] if on else 0.0
         heat[k] = electric[k] * efficiency
         loss_wh = loss_w_per_k * (t - ambient_c) * slot_hours[k]
         temps[k + 1] = t + (heat[k] - loss_wh) / capacity
@@ -84,12 +90,12 @@ def simulate_tank(
 
 @dataclass(frozen=True)
 class TankParams:
-    """Parameters of one hot-water tank with an electric heater.
+    """Parameters of one hot-water tank with an electric heater with two power levels.
 
     Attributes:
         start_c: Tank temperature at the start of the horizon [°C].
         volume_l: Water volume [l].
-        heater_power_w: Electrical input power when on [W].
+        level_power_w: Electrical power of the levels off, level 1 and level 2 [W].
         efficiency: Share of the electrical input that becomes heat, in (0, 1].
         min_c: Lowest allowed temperature in any slot [°C].
         target_c: Temperature wanted at the end of the horizon [°C].
@@ -100,7 +106,7 @@ class TankParams:
 
     start_c: float
     volume_l: float
-    heater_power_w: float
+    level_power_w: tuple[float, float, float]
     efficiency: float
     min_c: float
     target_c: float

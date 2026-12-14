@@ -33,15 +33,16 @@ def water_heater_fields(
     """
     if settings is None or not settings.enabled or start_c is None:
         return {}
-    power = settings.max_electric_power_w()
+    level1, level2 = settings.power_w_two_phase, settings.power_w_three_phase
     hours = np.asarray(slot_hours, dtype=float)
     return {
         "heater_enabled": True,
-        "heater_power_wh": power * hours,
+        "heater_level1_wh": level1 * hours,
+        "heater_level2_wh": level2 * hours,
         "tank": TankParams(
             start_c=start_c,
             volume_l=settings.tank_volume_l,
-            heater_power_w=power,
+            level_power_w=settings.level_power_w(),
             efficiency=settings.efficiency,
             min_c=settings.temperature_min_c,
             target_c=settings.target_temperature_c,

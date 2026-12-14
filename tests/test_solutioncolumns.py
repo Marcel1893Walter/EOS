@@ -252,8 +252,9 @@ async def test_the_heater_state_is_a_column_only_with_a_heater_decision(
         problem=replace(
             task.problem,
             heater_enabled=True,
-            heater_power_wh=np.full(slots, 3000.0),
-            heater_state=np.array([float(slot % 2) for slot in range(slots)]),
+            heater_level1_wh=np.full(slots, 1500.0),
+            heater_level2_wh=np.full(slots, 3000.0),
+            heater_state=np.array([float(slot % 3) for slot in range(slots)]),
         ),
     )
     plan = Plan.idle(heated.problem)

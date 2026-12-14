@@ -1,12 +1,11 @@
 """Settings for an electric water-storage heater with selectable phase mode.
 
-The heater is one load. Its electrical power depends on how many phases are
-switched on: two phases or three phases, each with its own power value. The
-phase choice is physical wiring, not an optimizer decision. This module does
-not control any device.
+The heater has three levels per slot: off, two phases (power_w_two_phase) or
+three phases (power_w_three_phase). The optimizer picks the level per slot. This
+module does not control any device.
 """
 
-from typing import Literal, Self
+from typing import Self
 
 from pydantic import ConfigDict, Field, model_validator
 
@@ -18,31 +17,27 @@ JOULE_PER_KWH = 3_600_000.0
 
 
 class WaterHeaterSettings(DevicesBaseSettings):
-    """Describe an electric storage heater that can run on two or three phases.
+    """Describe an electric storage heater with an off level, two-phase and three-phase level.
 
     Power values are electrical input in watts. The efficiency covers losses
-    between electrical input and stored heat. No power is inferred from the
-    other phase setting.
+    between electrical input and stored heat. A level with zero power is not
+    available.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    phases: Literal[2, 3] = Field(
-        default=2,
-        description="Number of phases switched on: 2 or 3.",
-    )
     power_w_two_phase: float = Field(
         default=0.0,
         ge=0,
         allow_inf_nan=False,
-        description="Electrical input power in watts with two phases switched on.",
+        description="Electrical input power in watts on two phases (level 1).",
     )
     power_w_three_phase: float = Field(
         default=0.0,
         ge=0,
         allow_inf_nan=False,
-        description="Electrical input power in watts with three phases switched on.",
+        description="Electrical input power in watts on three phases (level 2).",
     )
     tank_volume_l: float = Field(
         gt=0,
@@ -75,18 +70,20 @@ class WaterHeaterSettings(DevicesBaseSettings):
 
     @model_validator(mode="after")
     def validate_power_and_temperatures(self) -> Self:
-        """Require a power value for the selected phase mode and ordered temperatures."""
-        if self.enabled:
-            selected = self.power_w_two_phase if self.phases == 2 else self.power_w_three_phase
-            if selected <= 0:
-                raise ValueError(f"Power for {self.phases} phases must be greater than zero")
+        """Require at least one power level when enabled and ordered temperatures."""
+        if self.enabled and max(self.power_w_two_phase, self.power_w_three_phase) <= 0:
+            raise ValueError("A level power must be greater than zero when the heater is enabled")
         if not self.temperature_min_c < self.target_temperature_c <= self.temperature_max_c:
             raise ValueError("Temperatures must satisfy min < target <= max")
         return self
 
+    def level_power_w(self) -> tuple[float, float, float]:
+        """Return the electrical power of the levels off, two phases and three phases [W]."""
+        return (0.0, self.power_w_two_phase, self.power_w_three_phase)
+
     def max_electric_power_w(self) -> float:
-        """Return the electrical input power for the selected phase mode in watts."""
-        return self.power_w_two_phase if self.phases == 2 else self.power_w_three_phase
+        """Return the highest electrical input power of the heater in watts."""
+        return max(self.level_power_w())
 
     def stored_heat_kwh(self, from_temperature_c: float, to_temperature_c: float) -> float:
         """Return the heat in kWh needed to warm the tank between two temperatures.
