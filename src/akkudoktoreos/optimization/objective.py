@@ -49,6 +49,7 @@ from akkudoktoreos.optimization.kernel.simulate import (
     ThermalResult,
     _kernel_arguments,
     _plan_arrays,
+    has_plan_switch,
     initial_state,
     shared_thermal_load,
     simulate,
@@ -1314,7 +1315,7 @@ class Objective:
             starts[position, :, : plan_arrays[5].shape[1]] = plan_arrays[5]
         parts = np.zeros((count, N_PARTS))
         load = shared_thermal_load(problem, plans)
-        if load is None:
+        if load is None or has_plan_switch(plans):
             return self._evaluate_each(plans)
         arguments = _kernel_arguments(problem, load)
         battery_columns, vehicle_columns, best, curve_x, curve_y, clamp, *rest = (

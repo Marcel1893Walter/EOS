@@ -22,6 +22,31 @@ from akkudoktoreos.devices.models.thermal import ThermalParams
 from akkudoktoreos.optimization.kernel.selfconsumption import load_table
 
 
+def _switch_state(values: Any, slots: int, enabled: bool, name: str) -> np.ndarray:
+    """Return a Growatt switch state as float array after checking it.
+
+    Args:
+        values: The switch decision per slot.
+        slots: Number of slots of the planning task.
+        enabled: Whether the Growatt switch is enabled for the task.
+        name: Name of the field in error messages.
+
+    Returns:
+        The state as float array with one 0 or 1 per slot.
+
+    Raises:
+        ValueError: If the switch is disabled, the length is wrong or a value is not 0 or 1.
+    """
+    if not enabled:
+        raise ValueError(f"{name} needs growatt_switch_enabled.")
+    state = np.asarray(values, dtype=float)
+    if state.shape != (slots,):
+        raise ValueError(f"{name} must have {slots} values like pv_wh.")
+    if not np.all(np.isin(state, (0.0, 1.0))):
+        raise ValueError(f"{name} may only contain 0 or 1.")
+    return state
+
+
 @dataclass(frozen=True)
 class GridConnection:
     """Limits of the grid connection; None means unlimited.
@@ -181,13 +206,12 @@ class PlanningProblem:
             if np.any(self.pv_growatt_wh > self.pv_wh + 1e-9):
                 raise ValueError("pv_growatt_wh cannot exceed the total pv_wh.")
         if self.growatt_switch_state is not None:
-            if not self.growatt_switch_enabled:
-                raise ValueError("growatt_switch_state needs growatt_switch_enabled.")
-            state = np.asarray(self.growatt_switch_state, dtype=float)
-            if state.shape != (slots,):
-                raise ValueError(f"growatt_switch_state must have {slots} values like pv_wh.")
-            if not np.all(np.isin(state, (0.0, 1.0))):
-                raise ValueError("growatt_switch_state may only contain 0 or 1.")
+            state = _switch_state(
+                self.growatt_switch_state,
+                slots,
+                self.growatt_switch_enabled,
+                "growatt_switch_state",
+            )
             object.__setattr__(self, "growatt_switch_state", state)
         object.__setattr__(self, "_kernel_cache", None)
 
@@ -266,6 +290,9 @@ class Plan:
         thermal_heat_w: Heat power per thermal device and slot [W], shape ``(devices, slots)``;
             0 or a value of the operating table of the slot. Absent (empty) without thermal
             devices.
+        growatt_switch_state: Growatt switch decision per slot, shape ``(slots,)``: 0 = Growatt
+            path for self use, 1 = Growatt path feeds in. None uses the state of the problem
+            (fixed input). Needs the switch enabled in the problem.
     """
 
     battery_grid_charge: np.ndarray
@@ -275,9 +302,11 @@ class Plan:
     vehicle_charge: np.ndarray
     appliance_starts: np.ndarray
     thermal_heat_w: np.ndarray = field(default_factory=lambda: np.zeros((0, 0)))
+    growatt_switch_state: Optional[np.ndarray] = None
 
     def copy(self) -> "Plan":
         """Return a plan with copies of all arrays."""
+        switch = None if self.growatt_switch_state is None else self.growatt_switch_state.copy()
         return Plan(
             battery_grid_charge=self.battery_grid_charge.copy(),
             battery_discharge_limit=self.battery_discharge_limit.copy(),
@@ -286,6 +315,7 @@ class Plan:
             vehicle_charge=self.vehicle_charge.copy(),
             appliance_starts=self.appliance_starts.copy(),
             thermal_heat_w=self.thermal_heat_w.copy(),
+            growatt_switch_state=switch,
         )
 
     @classmethod
@@ -329,3 +359,10 @@ class Plan:
                 )
         elif np.size(self.thermal_heat_w):
             raise ValueError("thermal_heat_w must be empty without thermal devices.")
+        if self.growatt_switch_state is not None:
+            _switch_state(
+                self.growatt_switch_state,
+                slots,
+                problem.growatt_switch_enabled,
+                "Plan.growatt_switch_state",
+            )

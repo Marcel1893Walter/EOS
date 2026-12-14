@@ -254,7 +254,24 @@ def thermal_load_wh(problem: PlanningProblem, result: ThermalResult) -> np.ndarr
     return load
 
 
-def growatt_switch_effect(problem: PlanningProblem) -> tuple[np.ndarray, np.ndarray]:
+def switch_state_of(problem: PlanningProblem, plan: Optional[Plan] = None) -> Optional[np.ndarray]:
+    """Return the Growatt switch state that applies: the plan's, else the problem's.
+
+    Args:
+        problem: The planning task.
+        plan: The plan whose decision is used if it carries one.
+
+    Returns:
+        The state per slot, or None if no state is set.
+    """
+    if plan is not None and plan.growatt_switch_state is not None:
+        return plan.growatt_switch_state
+    return problem.growatt_switch_state
+
+
+def growatt_switch_effect(
+    problem: PlanningProblem, plan: Optional[Plan] = None
+) -> tuple[np.ndarray, np.ndarray]:
     """Split the Growatt switch decision into the PV of the battery path and the revenue.
 
     With state 1 the Growatt planes feed in directly: their energy leaves the battery path
@@ -262,21 +279,23 @@ def growatt_switch_effect(problem: PlanningProblem) -> tuple[np.ndarray, np.ndar
 
     Args:
         problem: The planning task.
+        plan: The plan whose switch decision is used if it carries one.
 
     Returns:
         The PV that the battery path sees [Wh] and the Growatt feed-in revenue per slot [EUR].
     """
-    if problem.growatt_switch_state is None:
+    state = switch_state_of(problem, plan)
+    if state is None:
         return problem.pv_wh, np.zeros(problem.slots)
-    fed_in_wh = problem.growatt_switch_state * problem.pv_growatt_wh
+    fed_in_wh = state * problem.pv_growatt_wh
     return problem.pv_wh - fed_in_wh, fed_in_wh * problem.growatt_feed_in_tariff_per_wh
 
 
 def _kernel_arguments(
-    problem: PlanningProblem, load: Optional[np.ndarray] = None
+    problem: PlanningProblem, load: Optional[np.ndarray] = None, plan: Optional[Plan] = None
 ) -> tuple[Any, ...]:
     data = problem.kernel_arrays()
-    battery_pv_wh, _ = growatt_switch_effect(problem)
+    battery_pv_wh, _ = growatt_switch_effect(problem, plan)
     return (
         data["constants"],
         battery_pv_wh,
@@ -353,7 +372,7 @@ def simulate(
     if problem.thermal:
         thermal = simulate_thermal(problem, plan, start_slot, initial_thermal)
         load = problem.load_wh + thermal_load_wh(problem, thermal)
-    arguments = _kernel_arguments(problem, load)
+    arguments = _kernel_arguments(problem, load, plan)
     call: tuple[Any, ...] = (start_slot, soc, *arguments, *plan_arrays, series, device, totals)
     if slot_soc_wh is not None:
         call = (*call, np.ascontiguousarray(slot_soc_wh, dtype=float))
@@ -364,7 +383,7 @@ def simulate(
         scale[0] = problem.first_slot_fraction
     hours = slot_h * scale
     # Growatt feed-in is booked outside the battery path, so add its revenue here.
-    _, growatt_revenue = growatt_switch_effect(problem)
+    _, growatt_revenue = growatt_switch_effect(problem, plan)
     growatt_eur = growatt_revenue[start_slot:] * scale
     series[core.SR_REVENUE] += growatt_eur
     totals[core.TO_REVENUE] += growatt_eur.sum()
@@ -432,6 +451,11 @@ class BatchResult:
     total_export_curtailed_wh: np.ndarray
 
 
+def has_plan_switch(plans: list[Plan]) -> bool:
+    """Return whether any plan carries its own Growatt switch state."""
+    return any(plan.growatt_switch_state is not None for plan in plans)
+
+
 def shared_thermal_load(problem: PlanningProblem, plans: list[Plan]) -> Optional[np.ndarray]:
     """Return the load of the house for a batch whose plans share their heat plans.
 
@@ -458,7 +482,8 @@ def simulate_batch(problem: PlanningProblem, plans: list[Plan]) -> BatchResult:
     arrays = [_plan_arrays(problem, plan) for plan in plans]
     cycles = max((a[5].shape[1] for a in arrays), default=1)
     load = shared_thermal_load(problem, plans)
-    if load is None:
+    if load is None or has_plan_switch(plans):
+        # The compiled batch shares one PV array; plans with their own switch state run one by one.
         singles = [simulate(problem, plan) for plan in plans]
         return BatchResult(
             total_cost_eur=np.array([r.total_cost_eur for r in singles]),

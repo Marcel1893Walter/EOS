@@ -128,3 +128,47 @@ def test_switch_state_needs_enabled_switch_and_binary_values_per_slot():
         _switch_problem(np.ones(3))
     with pytest.raises(ValueError, match="only contain 0 or 1"):
         _switch_problem(np.array([0.5, 1.0]))
+
+
+def test_plan_state_overrides_problem_state():
+    problem = _switch_problem(np.zeros(2))
+    plan = _empty_plan(2)
+    plan.growatt_switch_state = np.ones(2)
+    feed_in = simulate(_switch_problem(np.ones(2)), _empty_plan(2))
+    result = simulate(problem, plan)
+    assert result.total_revenue_eur == pytest.approx(feed_in.total_revenue_eur)
+    assert result.total_balance_eur == pytest.approx(feed_in.total_balance_eur)
+
+
+def test_plan_state_needs_enabled_switch_and_binary_values_per_slot():
+    plan = _empty_plan(2)
+    plan.growatt_switch_state = np.ones(2)
+    with pytest.raises(ValueError, match="needs growatt_switch_enabled"):
+        simulate(_problem(), plan)
+    plan.growatt_switch_state = np.ones(3)
+    with pytest.raises(ValueError, match="must have 2 values"):
+        simulate(_switch_problem(), plan)
+    plan.growatt_switch_state = np.array([2.0, 0.0])
+    with pytest.raises(ValueError, match="only contain 0 or 1"):
+        simulate(_switch_problem(), plan)
+
+
+def test_batch_with_different_plan_states_matches_single_simulations():
+    problem = _switch_problem()
+    feed_in = _empty_plan(2)
+    feed_in.growatt_switch_state = np.ones(2)
+    self_use = _empty_plan(2)
+    self_use.growatt_switch_state = np.zeros(2)
+    batch = simulate_batch(problem, [feed_in, self_use])
+    for position, plan in enumerate([feed_in, self_use]):
+        single = simulate(problem, plan)
+        assert batch.total_balance_eur[position] == pytest.approx(single.total_balance_eur)
+        assert batch.total_revenue_eur[position] == pytest.approx(single.total_revenue_eur)
+
+
+def test_plan_copy_keeps_its_switch_state():
+    plan = _empty_plan(2)
+    plan.growatt_switch_state = np.array([1.0, 0.0])
+    copied = plan.copy()
+    copied.growatt_switch_state[0] = 0.0
+    assert plan.growatt_switch_state[0] == 1.0
