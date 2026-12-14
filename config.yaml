@@ -33,7 +33,7 @@ homeassistant_api: true
 # 8504 is listed without a host port, so it stays unpublished by default. Users that run
 # an external reverse proxy can map it in the add-on network settings.
 ports:
-  8503/tcp: 8503
+  8503/tcp: 8513
   8504/tcp: null
 
 ports_description:
