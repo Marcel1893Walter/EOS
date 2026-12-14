@@ -55,6 +55,7 @@ from akkudoktoreos.optimization.kernel.simulate import SimulationResult, switch_
 from akkudoktoreos.optimization.objective import ObjectiveBreakdown
 from akkudoktoreos.optimization.optimization import OptimizationSolution
 from akkudoktoreos.optimization.request.task import PlanningTask
+from akkudoktoreos.optimization.request.watertank import WATER_TANK_NAME
 from akkudoktoreos.optimization.solutionmodel import (
     Ohmrakel42Solution,
     PlanningWarning,
@@ -345,9 +346,17 @@ def solution_frames(
     if growatt_state is not None:
         frame["growatt_switch_state"] = growatt_state.tolist()
     # Water heater: 1 = on, 0 = off. Absent without a heater decision.
-    heater_state = task.problem.heater_state
-    if heater_state is not None:
-        frame["heizstab_state"] = heater_state.tolist()
+    tank_index = next(
+        (i for i, info in enumerate(task.thermal) if info.params.name == WATER_TANK_NAME), None
+    )
+    if tank_index is not None:
+        params = task.thermal[tank_index].params
+        heat = np.asarray(plan.thermal_heat_w[tank_index], dtype=float)
+        low = params.operating_heat_w[:, 0]
+        high = params.operating_heat_w[:, 1]
+        # Nearest level: 0 off, 1 first level, 2 second level.
+        state = np.where(heat < low / 2, 0.0, np.where(heat < (low + high) / 2, 1.0, 2.0))
+        frame["heizstab_state"] = state.tolist()
     # Old solution entities remain usable when their unqualified device is unique.
     if len(task.battery_ids) <= 1:
 

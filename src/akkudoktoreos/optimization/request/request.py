@@ -36,8 +36,8 @@ from akkudoktoreos.optimization.request.grid import (
     slice_forecasts,
 )
 from akkudoktoreos.optimization.request.task import PlanningTask
+from akkudoktoreos.optimization.request.watertank import water_tank_info
 from akkudoktoreos.optimization.request.waterheater import (
-    water_heater_fields,
     water_heater_temperature,
 )
 from akkudoktoreos.optimization.request.thermal import (
@@ -159,7 +159,18 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
             grid.observation,
             settings.measurement_max_age_seconds,
         )
-        problem = self._problem(grid, devices, forecasts, thermal, water_start)
+        tank = water_tank_info(
+            config.devices.water_heater,
+            water_start,
+            grid.slot_duration_h,
+            grid.first_slot_fraction,
+            forecasts.control_slots,
+            forecasts.pv_wh,
+            forecasts.load_wh,
+            forecasts.price_per_wh,
+        )
+        thermal_devices = [*thermal, tank] if tank is not None else list(thermal)
+        problem = self._problem(grid, devices, forecasts, thermal_devices, water_start)
         search = self._search(devices)
         objective = self._objective(grid, devices, forecasts, thermal, problem, search)
         return PlanningTask(
@@ -185,7 +196,7 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
             appliance_pinned_end_slots=tuple(
                 item.model.pinned_end_slot for item in devices.appliance_inputs
             ),
-            thermal=tuple(thermal),
+            thermal=tuple(thermal_devices),
             appliance_inputs=tuple(devices.appliance_inputs),
             warnings=tuple(devices.warnings) + tuple(warnings) + tuple(water_warnings),
         )
@@ -262,11 +273,6 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
             first_slot_fraction=fraction,
             direct_marketing=bool(self.config.feedintariff.direct_marketing_enabled),
             **growatt_kwargs,
-            **water_heater_fields(
-                self.config.devices.water_heater,
-                water_start,
-                np.full(control, grid.slot_duration_h) * np.where(np.arange(control) == 0, fraction, 1.0),
-            ),
             tail_pv_wh=forecasts.pv_wh[control:],
             tail_load_wh=forecasts.load_wh[control:],
             tail_import_price_per_wh=forecasts.price_per_wh[control:],

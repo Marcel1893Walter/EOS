@@ -23,6 +23,7 @@ config path from ``self.device_id`` without needing an external index.
 | max_home_appliances | `EOS_DEVICES__MAX_HOME_APPLIANCES` | `Optional[int]` | `rw` | `None` | Maximum number of home appliances allowed. |
 | max_inverters | `EOS_DEVICES__MAX_INVERTERS` | `Optional[int]` | `rw` | `None` | Maximum number of inverters allowed. |
 | measurement_keys | | `list[str]` | `ro` | `N/A` | All measurement keys across all configured devices. |
+| water_heater | `EOS_DEVICES__WATER_HEATER` | `Optional[akkudoktoreos.devices.settings.waterheatersettings.WaterHeaterSettings]` | `rw` | `None` | Electric water heater with a tank. Its temperature is read from temperature_measurement_key; the heater decision is planned, not switched. |
 :::
 <!-- pyml enable line-length -->
 
@@ -195,6 +196,22 @@ config path from ``self.device_id`` without needing an external index.
            },
            "max_home_appliances": 3,
            "heat_sources": {},
+           "water_heater": {
+               "device_id": "Heizstab",
+               "enabled": false,
+               "power_w_two_phase": 1500.0,
+               "power_w_three_phase": 3000.0,
+               "tank_volume_l": 200.0,
+               "efficiency": 0.85,
+               "loss_w_per_k": 0.0,
+               "ambient_c": 20.0,
+               "gas_cost_per_kwh_heat": 0.149,
+               "temperature_min_c": 10.0,
+               "temperature_max_c": 75.0,
+               "target_temperature_c": 65.0,
+               "electric_power_measurement_key": null,
+               "temperature_measurement_key": null
+           },
            "grid_connection": {
                "import_limit_w": 11000.0,
                "export_limit_w": 7000.0,
@@ -435,6 +452,22 @@ config path from ``self.device_id`` without needing an external index.
            },
            "max_home_appliances": 3,
            "heat_sources": {},
+           "water_heater": {
+               "device_id": "Heizstab",
+               "enabled": false,
+               "power_w_two_phase": 1500.0,
+               "power_w_three_phase": 3000.0,
+               "tank_volume_l": 200.0,
+               "efficiency": 0.85,
+               "loss_w_per_k": 0.0,
+               "ambient_c": 20.0,
+               "gas_cost_per_kwh_heat": 0.149,
+               "temperature_min_c": 10.0,
+               "temperature_max_c": 75.0,
+               "target_temperature_c": 65.0,
+               "electric_power_measurement_key": null,
+               "temperature_measurement_key": null
+           },
            "grid_connection": {
                "import_limit_w": 11000.0,
                "export_limit_w": 7000.0,
@@ -460,6 +493,65 @@ config path from ``self.device_id`` without needing an external index.
                "dishwasher.cycles_completed",
                "dishwasher.run_started_at"
            ]
+       }
+   }
+```
+<!-- pyml enable line-length -->
+
+### Describe an electric storage heater with an off level, two-phase and three-phase level
+
+Power values are electrical input in watts. The efficiency covers losses
+between electrical input and stored heat. A level with zero power is not
+available.
+
+<!-- pyml disable line-length -->
+:::{table} devices::water_heater
+:widths: 10 10 5 5 30
+:align: left
+
+| Name | Type | Read-Only | Default | Description |
+| ---- | ---- | --------- | ------- | ----------- |
+| ambient_c | `float` | `rw` | `20.0` | Ambient temperature of the tank for the heat loss [°C]. |
+| device_id | `str` | `rw` | `required` | ID of device |
+| efficiency | `float` | `rw` | `0.85` | Share of electrical input energy that ends up as stored heat. |
+| electric_power_measurement_key | `str | None` | `rw` | `None` | None |
+| enabled | `bool` | `rw` | `False` | None |
+| gas_cost_per_kwh_heat | `float` | `rw` | `0.149` | Cost of 1 kWh of heat from the gas boiler [EUR/kWh]. Grid power is used for the heater only when it costs less than this. |
+| loss_w_per_k | `float` | `rw` | `0.0` | Heat loss of the tank to the ambient [W/K]. Zero means no loss modelled. |
+| power_w_three_phase | `float` | `rw` | `0.0` | Electrical input power in watts on three phases (level 2). |
+| power_w_two_phase | `float` | `rw` | `0.0` | Electrical input power in watts on two phases (level 1). |
+| tank_volume_l | `float` | `rw` | `required` | Water volume of the storage in litres. |
+| target_temperature_c | `float` | `rw` | `65.0` | None |
+| temperature_max_c | `float` | `rw` | `75.0` | None |
+| temperature_measurement_key | `str | None` | `rw` | `None` | None |
+| temperature_min_c | `float` | `rw` | `10.0` | None |
+:::
+<!-- pyml enable line-length -->
+
+<!-- pyml disable no-emphasis-as-heading -->
+**Example Input/Output**
+<!-- pyml enable no-emphasis-as-heading -->
+
+<!-- pyml disable line-length -->
+```json
+   {
+       "devices": {
+           "water_heater": {
+               "device_id": "battery1",
+               "enabled": false,
+               "power_w_two_phase": 0.0,
+               "power_w_three_phase": 0.0,
+               "tank_volume_l": 200.0,
+               "efficiency": 0.85,
+               "loss_w_per_k": 0.0,
+               "ambient_c": 20.0,
+               "gas_cost_per_kwh_heat": 0.149,
+               "temperature_min_c": 10.0,
+               "temperature_max_c": 75.0,
+               "target_temperature_c": 65.0,
+               "electric_power_measurement_key": null,
+               "temperature_measurement_key": null
+           }
        }
    }
 ```

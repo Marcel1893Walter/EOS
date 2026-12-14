@@ -167,6 +167,7 @@
                    "nowcast_reference": false,
                    "curtailment_sensitive": false,
                    "parameters_estimated": false,
+                   "supply_group": null,
                    "correction_group": null,
                    "curtailment_key": null,
                    "learning_guard_key": null,
@@ -199,6 +200,7 @@
                    "nowcast_reference": false,
                    "curtailment_sensitive": false,
                    "parameters_estimated": false,
+                   "supply_group": null,
                    "correction_group": null,
                    "curtailment_key": null,
                    "learning_guard_key": null,
@@ -371,6 +373,7 @@
                    "nowcast_reference": false,
                    "curtailment_sensitive": false,
                    "parameters_estimated": false,
+                   "supply_group": null,
                    "correction_group": null,
                    "curtailment_key": null,
                    "learning_guard_key": null,
@@ -403,6 +406,7 @@
                    "nowcast_reference": false,
                    "curtailment_sensitive": false,
                    "parameters_estimated": false,
+                   "supply_group": null,
                    "correction_group": null,
                    "curtailment_key": null,
                    "learning_guard_key": null,
@@ -658,6 +662,7 @@
 | peakpower | `Optional[float]` | `rw` | `None` | Nominal power of PV system in kW. |
 | pvtechchoice | `Optional[str]` | `rw` | `crystSi` | PV technology. One of 'crystSi', 'CIS', 'CdTe', 'Unknown'. |
 | strings_per_inverter | `Optional[int]` | `rw` | `None` | Number of the strings of the inverter of this plane. |
+| supply_group | `Optional[Literal['deye', 'growatt']]` | `rw` | `None` | Inverter path this plane feeds. Its power is also published as its own series (pvforecast_ac_power_<group>) so the planner can exclude planes whose power does not reach the battery. |
 | surface_azimuth | `Optional[float]` | `rw` | `180.0` | Orientation (azimuth angle) of the (fixed) plane. Clockwise from north (north=0, east=90, south=180, west=270). |
 | surface_tilt | `Optional[float]` | `rw` | `30.0` | Tilt angle from horizontal plane. Ignored for two-axis tracking. |
 | trackingtype | `Optional[int]` | `rw` | `None` | Type of suntracking. 0=fixed, 1=single horizontal axis aligned north-south, 2=two-axis tracking, 3=vertical axis tracking, 4=single horizontal axis aligned east-west, 5=single inclined axis aligned north-south. |
@@ -680,6 +685,7 @@
                    "nowcast_reference": false,
                    "curtailment_sensitive": false,
                    "parameters_estimated": false,
+                   "supply_group": null,
                    "correction_group": null,
                    "curtailment_key": null,
                    "learning_guard_key": null,

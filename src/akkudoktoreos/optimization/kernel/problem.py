@@ -21,7 +21,6 @@ from akkudoktoreos.devices.models.storage import (
 from akkudoktoreos.devices.models.thermal import ThermalParams
 from akkudoktoreos.optimization.kernel.selfconsumption import load_table
 from akkudoktoreos.optimization.kernel.tank import TankParams
-from akkudoktoreos.optimization.kernel.tankplan import plan_tank_heater
 
 
 def _switch_state(values: Any, slots: int, enabled: bool, name: str) -> np.ndarray:
@@ -263,22 +262,6 @@ class PlanningProblem:
             object.__setattr__(
                 self, "heater_state", _heater_state(self.heater_state, slots, self.heater_enabled)
             )
-        if self.tank is not None and self.heater_enabled and self.heater_state is None:
-            hours = np.full(slots, self.slot_duration_h)
-            state, _ = plan_tank_heater(
-                start_c=self.tank.start_c,
-                volume_l=self.tank.volume_l,
-                level_power_w=self.tank.level_power_w,
-                efficiency=self.tank.efficiency,
-                slot_hours=hours,
-                cost_per_wh=self.import_price_per_wh,
-                min_c=self.tank.min_c,
-                target_c=self.tank.target_c,
-                max_c=self.tank.max_c,
-                loss_w_per_k=self.tank.loss_w_per_k,
-                ambient_c=self.tank.ambient_c,
-            )
-            object.__setattr__(self, "heater_state", state)
         object.__setattr__(self, "_kernel_cache", None)
 
     @property

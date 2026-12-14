@@ -154,10 +154,10 @@ class ThermalParams:
     def __post_init__(self) -> None:
         """Validate the shapes and prepare the arrays of the compiled functions."""
         states = len(self.initial_temperature_c)
-        if states not in (2, 3):
+        if states not in (1, 2, 3):
             raise ValueError(
-                f"A thermal device has 2 (direct) or 3 (air distribution) states, got {states}. "
-                "Water and buffer distributions are not supported."
+                f"A thermal device has 1 (water tank), 2 (direct) or 3 (air distribution) "
+                f"states, got {states}."
             )
         slots = len(self.outdoor_c)
 
@@ -217,7 +217,7 @@ class ThermalParams:
 
     @property
     def states(self) -> int:
-        """Number of temperature states (2 or 3)."""
+        """Number of temperature states (1 for a water tank, 2 or 3 for rooms)."""
         return int(self.initial_temperature_c.shape[0])
 
     @property

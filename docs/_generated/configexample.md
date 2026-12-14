@@ -197,6 +197,22 @@
            },
            "max_home_appliances": 3,
            "heat_sources": {},
+           "water_heater": {
+               "device_id": "Heizstab",
+               "enabled": false,
+               "power_w_two_phase": 1500.0,
+               "power_w_three_phase": 3000.0,
+               "tank_volume_l": 200.0,
+               "efficiency": 0.85,
+               "loss_w_per_k": 0.0,
+               "ambient_c": 20.0,
+               "gas_cost_per_kwh_heat": 0.149,
+               "temperature_min_c": 10.0,
+               "temperature_max_c": 75.0,
+               "target_temperature_c": 65.0,
+               "electric_power_measurement_key": null,
+               "temperature_measurement_key": null
+           },
            "grid_connection": {
                "import_limit_w": 11000.0,
                "export_limit_w": 7000.0,
@@ -271,6 +287,8 @@
        },
        "feedintariff": {
            "direct_marketing_enabled": false,
+           "growatt_switch_enabled": false,
+           "growatt_feed_in_tariff_eur_per_kwh": 0.11,
            "provider": "FeedInTariffFixed",
            "feedintarifffixed": {
                "feed_in_tariff_amt_kwh": {
@@ -507,6 +525,7 @@
                    "nowcast_reference": false,
                    "curtailment_sensitive": false,
                    "parameters_estimated": false,
+                   "supply_group": null,
                    "correction_group": null,
                    "curtailment_key": null,
                    "learning_guard_key": null,
@@ -539,6 +558,7 @@
                    "nowcast_reference": false,
                    "curtailment_sensitive": false,
                    "parameters_estimated": false,
+                   "supply_group": null,
                    "correction_group": null,
                    "curtailment_key": null,
                    "learning_guard_key": null,

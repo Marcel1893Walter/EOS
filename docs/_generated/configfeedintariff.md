@@ -12,6 +12,8 @@
 | energycharts | `EOS_FEEDINTARIFF__ENERGYCHARTS` | `FeedInTariffEnergyChartsCommonSettings` | `rw` | `required` | EnergyCharts feed in tariff provider settings. |
 | feedintarifffixed | `EOS_FEEDINTARIFF__FEEDINTARIFFFIXED` | `FeedInTariffFixedCommonSettings` | `rw` | `required` | Fixed feed in tariff provider settings. |
 | feedintariffimport | `EOS_FEEDINTARIFF__FEEDINTARIFFIMPORT` | `FeedInTariffImportCommonSettings` | `rw` | `required` | Feed in tarif import provider settings. |
+| growatt_feed_in_tariff_eur_per_kwh | `EOS_FEEDINTARIFF__GROWATT_FEED_IN_TARIFF_EUR_PER_KWH` | `Optional[float]` | `rw` | `None` | Feed-in tariff of the Growatt path when it feeds in [EUR/kWh]. Needed when growatt_switch_enabled is true. |
+| growatt_switch_enabled | `EOS_FEEDINTARIFF__GROWATT_SWITCH_ENABLED` | `bool` | `rw` | `False` | Let the planner switch the Growatt path between self-consumption (feeds the battery) and feed-in per slot. Off by default: the plan is unchanged. |
 | provider | `EOS_FEEDINTARIFF__PROVIDER` | `Optional[str]` | `rw` | `None` | Feed in tariff provider id of provider to be used. |
 | providers | | `list[str]` | `ro` | `N/A` | Available feed in tariff provider ids. |
 | smard | `EOS_FEEDINTARIFF__SMARD` | `FeedInTariffSMARDCommonSettings` | `rw` | `required` | SMARD feed in tariff provider settings. |
@@ -27,6 +29,8 @@
    {
        "feedintariff": {
            "direct_marketing_enabled": false,
+           "growatt_switch_enabled": false,
+           "growatt_feed_in_tariff_eur_per_kwh": 0.11,
            "provider": "FeedInTariffFixed",
            "feedintarifffixed": {
                "feed_in_tariff_amt_kwh": {
@@ -59,6 +63,8 @@
    {
        "feedintariff": {
            "direct_marketing_enabled": false,
+           "growatt_switch_enabled": false,
+           "growatt_feed_in_tariff_eur_per_kwh": 0.11,
            "provider": "FeedInTariffFixed",
            "feedintarifffixed": {
                "feed_in_tariff_amt_kwh": {

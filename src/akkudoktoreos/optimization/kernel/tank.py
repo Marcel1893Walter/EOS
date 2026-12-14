@@ -7,7 +7,7 @@ Draw-off is not modelled. The functions here do not decide anything.
 """
 
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Optional, Sequence
 
 import numpy as np
 
@@ -102,6 +102,8 @@ class TankParams:
         max_c: Thermostat limit [°C].
         loss_w_per_k: Heat loss coefficient [W/K].
         ambient_c: Ambient temperature for the losses [°C].
+        gas_cost_per_wh: Cost of 1 Wh of heat from gas [EUR/Wh]. Grid power is used only
+            when it is cheaper; None disables this rule.
     """
 
     start_c: float
@@ -113,3 +115,4 @@ class TankParams:
     max_c: float
     loss_w_per_k: float = 0.0
     ambient_c: float = 20.0
+    gas_cost_per_wh: Optional[float] = None

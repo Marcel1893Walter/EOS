@@ -176,6 +176,15 @@ class DevicesCommonSettings(SettingsBaseModel):
                 "temperature_measurement_key; the heater decision is planned, not switched."
             ),
             "x-scope": [str(ConfigScope.OHMRAKEL42)],
+            "examples": [
+                {
+                    "device_id": "Heizstab",
+                    "enabled": False,
+                    "tank_volume_l": 200.0,
+                    "power_w_two_phase": 1500.0,
+                    "power_w_three_phase": 3000.0,
+                }
+            ],
         },
     )
 

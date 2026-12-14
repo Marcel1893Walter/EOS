@@ -37,6 +37,8 @@ def plan_tank_heater(
     max_c: float,
     loss_w_per_k: float = 0.0,
     ambient_c: float = 20.0,
+    allowed: Optional[np.ndarray] = None,
+    strict_target: bool = True,
 ) -> tuple[np.ndarray, TankResult]:
     """Choose the heater level per slot for the lowest electricity cost.
 
@@ -52,6 +54,8 @@ def plan_tank_heater(
         max_c: Thermostat limit [°C].
         loss_w_per_k: Heat loss coefficient of the tank [W/K].
         ambient_c: Ambient temperature for the losses [°C].
+        allowed: Slots where the heater may be raised to reach the target. None allows all.
+        strict_target: If False, an unreachable target keeps the state of the minimum phase.
 
     Returns:
         The level per slot (0, 1 or 2) and the simulated tank for that decision.
@@ -95,8 +99,11 @@ def plan_tank_heater(
         result = run()
         if result.temperature_c[-1] >= target_c - 1e-9:
             return state.copy(), result
-        j = cheapest_raisable(list(range(n)))
+        candidates = list(range(n)) if allowed is None else [i for i in range(n) if allowed[i]]
+        j = cheapest_raisable(candidates)
         if j is None:
+            if not strict_target:
+                return state.copy(), result
             raise InfeasibleTankPlanError(f"Target {target_c} °C cannot be reached.")
         state[j] = _raised(int(state[j]), level_power_w)  # type: ignore[assignment]
     raise InfeasibleTankPlanError("Target could not be reached within the slot limit.")

@@ -613,8 +613,8 @@ def test_without_thermal_devices_nothing_changes() -> None:
 def test_ratings_and_validation() -> None:
     """Parameter validation: states, shapes, ascending operating points."""
     unit = device("direct")
-    with pytest.raises(ValueError, match="2 .direct. or 3"):
-        replace(unit, initial_temperature_c=np.array([21.0]))
+    with pytest.raises(ValueError, match="1 .water tank."):
+        replace(unit, initial_temperature_c=np.array([21.0, 20.0, 19.0, 18.0]))
     with pytest.raises(ValueError, match="ascend"):
         bad = unit.operating_heat_w.copy()
         bad[0, 0], bad[0, 1] = 3000.0, 1000.0

@@ -9,9 +9,11 @@ import numpy as np
 import pytest
 
 from akkudoktoreos.devices.models.inverter import InverterParams
+from akkudoktoreos.devices.settings.waterheatersettings import WaterHeaterSettings
 from akkudoktoreos.optimization.kernel.problem import PlanningProblem
 from akkudoktoreos.optimization.kernel.simulate import _kernel_arguments, heater_load_wh
 from akkudoktoreos.optimization.kernel.tank import TankParams
+from akkudoktoreos.optimization.request.watertank import water_tank_info
 
 LOAD_INDEX = 2  # position of the load in the kernel arguments
 
@@ -90,20 +92,18 @@ def test_negative_heater_energy_is_rejected() -> None:
         )
 
 
-def test_tank_plans_the_levels_for_the_cheapest_slots() -> None:
-    problem = _problem(
-        load_wh=np.zeros(4),
-        pv_wh=np.zeros(4),
-        import_price_per_wh=np.array([3e-4, 1e-4, 3e-4, 3e-4]),
-        feed_in_tariff_per_wh=np.zeros(4),
-        heater_enabled=True,
-        heater_level1_wh=np.full(4, 1500.0),
-        heater_level2_wh=np.full(4, 3000.0),
-        tank=TankParams(
-            start_c=40.0, volume_l=261.0, level_power_w=(0.0, 1500.0, 3000.0), efficiency=1.0,
-            min_c=30.0, target_c=48.0, max_c=75.0,
-        ),
+def test_tank_is_blocked_where_grid_power_costs_more_than_gas() -> None:
+    settings = WaterHeaterSettings(
+        enabled=True, device_id="Heizstab", power_w_two_phase=1500.0, power_w_three_phase=3000.0,
+        tank_volume_l=261.0, efficiency=1.0, loss_w_per_k=2.5, ambient_c=20.0,
+        temperature_min_c=10.0, temperature_max_c=75.0, target_temperature_c=65.0,
+        gas_cost_per_kwh_heat=0.149,
     )
-    assert problem.heater_state is not None
-    assert problem.heater_state[1] > 0
-    assert problem.heater_state[0] == 0 and problem.heater_state[2] == 0 and problem.heater_state[3] == 0
+    info = water_tank_info(
+        settings, 40.0, 1.0, 1.0, 4,
+        pv_wh=np.zeros(4), load_wh=np.zeros(4),
+        import_price_per_wh=np.array([3.8e-4, 1e-4, 3.8e-4, 3.8e-4]),
+    )
+    assert info is not None
+    # Slot 1 is cheaper than gas (0.1 vs 0.149 EUR/kWh); the others are not.
+    assert info.params.blocked.tolist() == [True, False, True, True]
