@@ -17,7 +17,11 @@ import numpy as np
 from loguru import logger
 
 from akkudoktoreos.optimization.kernel.problem import Plan, PlanningProblem
-from akkudoktoreos.optimization.kernel.simulate import SimulationResult, simulate
+from akkudoktoreos.optimization.kernel.simulate import (
+    SimulationResult,
+    simulate,
+    switch_state_of,
+)
 from akkudoktoreos.optimization.objective import Objective, ObjectiveBreakdown
 from akkudoktoreos.optimization.search import appliances
 from akkudoktoreos.optimization.search.actions import (
@@ -46,7 +50,8 @@ class DeviceRef:
     """A device of the problem.
 
     Attributes:
-        kind: ``"battery"``, ``"vehicle"``, ``"thermal"`` or ``"appliance"``.
+        kind: ``"battery"``, ``"vehicle"``, ``"thermal"``, ``"appliance"`` or ``"growatt"``
+            (the Growatt switch, index 0).
         index: Index in the respective list of the problem.
     """
 
@@ -140,6 +145,8 @@ def _first_changed_slot(old: Plan, new: Plan) -> Optional[int]:
         before, after = getattr(old, name), getattr(new, name)
         if before.size:
             changed |= np.any(before != after, axis=0)
+    if old.growatt_switch_state is not None and new.growatt_switch_state is not None:
+        changed |= np.asarray(old.growatt_switch_state != new.growatt_switch_state)
     first: Optional[int] = int(np.argmax(changed)) if changed.any() else None
     for row in np.argwhere(old.appliance_starts != new.appliance_starts):
         starts = [
@@ -529,6 +536,8 @@ class DeviceSearch:
         before = self._version
         if ref.kind == "appliance":
             self._appliance_move(ref.index)
+        elif ref.kind == "growatt":
+            self._switch_move()
         elif ref.kind == "thermal":
             remaining = (
                 None if self._deadline is None else max(self._deadline - time.perf_counter(), 0.0)
@@ -683,8 +692,33 @@ class DeviceSearch:
         position = self.settings.thermal_order
         head = heat if position in ("first", "firstlast") else []
         tail = heat if position in ("last", "firstlast") else []
+        switch = [DeviceRef("growatt", 0)] if problem.growatt_switch_enabled else []
         appliances = [DeviceRef("appliance", a) for a in range(len(problem.appliances))]
-        return head + first + second + tail + appliances
+        return head + first + second + tail + switch + appliances
+
+    def _switch_move(self) -> None:
+        """Flip the Growatt switch slot by slot where the exact objective falls.
+
+        Only slots in which the Growatt planes produce are tried, so the switch stays on self
+        use at night. Each flip goes through the guard: it is kept only if the whole plan
+        gets cheaper. The plan carries its switch state from here on.
+        """
+        problem = self.problem
+        if self._plan.growatt_switch_state is None:
+            # Make the current state explicit so that changed slots can be detected. Without a
+            # fixed state of the problem every slot starts on self use (0).
+            start = switch_state_of(problem, self._plan)
+            if start is None:
+                start = np.zeros(problem.slots)
+            self._plan = replace(self._plan, growatt_switch_state=np.array(start, dtype=float))
+        for slot in np.nonzero(problem.pv_growatt_wh > 0.0)[0]:
+            if self._out_of_time():
+                break
+            state = np.array(self._plan.growatt_switch_state, dtype=float)
+            state[slot] = 1.0 - state[slot]
+            candidate = self._plan.copy()
+            candidate.growatt_switch_state = state
+            self._consider(candidate, "growatt")
 
     def _single_pass(self) -> bool:
         changed = False
