@@ -344,6 +344,10 @@ def solution_frames(
     growatt_state = switch_state_of(task.problem, plan)
     if growatt_state is not None:
         frame["growatt_switch_state"] = growatt_state.tolist()
+    # Water heater: 1 = on, 0 = off. Absent without a heater decision.
+    heater_state = task.problem.heater_state
+    if heater_state is not None:
+        frame["heizstab_state"] = heater_state.tolist()
     # Old solution entities remain usable when their unqualified device is unique.
     if len(task.battery_ids) <= 1:
 

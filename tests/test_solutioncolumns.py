@@ -235,3 +235,27 @@ async def test_the_growatt_switch_state_is_a_column_only_with_the_switch(
     plan.growatt_switch_state = np.array([float(slot % 2) for slot in range(slots)])
     frame, _ = solution_frames(switched, plan, simulate(switched.problem, plan))
     assert frame["growatt_switch_state"].tolist() == plan.growatt_switch_state.tolist()
+
+
+@pytest.mark.asyncio
+async def test_the_heater_state_is_a_column_only_with_a_heater_decision(
+    config_eos: ConfigEOS, fake_measurement: Any
+) -> None:
+    task = await task_of(config_eos, 3600)
+    plan = Plan.idle(task.problem)
+    frame, _ = solution_frames(task, plan, simulate(task.problem, plan))
+    assert "heizstab_state" not in frame
+
+    slots = task.problem.slots
+    heated = replace(
+        task,
+        problem=replace(
+            task.problem,
+            heater_enabled=True,
+            heater_power_wh=np.full(slots, 3000.0),
+            heater_state=np.array([float(slot % 2) for slot in range(slots)]),
+        ),
+    )
+    plan = Plan.idle(heated.problem)
+    frame, _ = solution_frames(heated, plan, simulate(heated.problem, plan))
+    assert frame["heizstab_state"].tolist() == heated.problem.heater_state.tolist()
