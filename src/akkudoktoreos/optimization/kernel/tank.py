@@ -80,3 +80,30 @@ def simulate_tank(
         loss_wh = loss_w_per_k * (t - ambient_c) * slot_hours[k]
         temps[k + 1] = t + (heat[k] - loss_wh) / capacity
     return TankResult(temperature_c=temps, heat_wh=heat, electric_wh=electric)
+
+
+@dataclass(frozen=True)
+class TankParams:
+    """Parameters of one hot-water tank with an electric heater.
+
+    Attributes:
+        start_c: Tank temperature at the start of the horizon [°C].
+        volume_l: Water volume [l].
+        heater_power_w: Electrical input power when on [W].
+        efficiency: Share of the electrical input that becomes heat, in (0, 1].
+        min_c: Lowest allowed temperature in any slot [°C].
+        target_c: Temperature wanted at the end of the horizon [°C].
+        max_c: Thermostat limit [°C].
+        loss_w_per_k: Heat loss coefficient [W/K].
+        ambient_c: Ambient temperature for the losses [°C].
+    """
+
+    start_c: float
+    volume_l: float
+    heater_power_w: float
+    efficiency: float
+    min_c: float
+    target_c: float
+    max_c: float
+    loss_w_per_k: float = 0.0
+    ambient_c: float = 20.0

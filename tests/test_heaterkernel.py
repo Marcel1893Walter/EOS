@@ -81,3 +81,22 @@ def test_enabled_heater_needs_power_per_slot() -> None:
 def test_negative_heater_power_is_rejected() -> None:
     with pytest.raises(ValueError, match="cannot be negative"):
         _problem(heater_enabled=True, heater_power_wh=np.array([3000.0, -1.0]))
+
+
+def test_tank_plans_the_heater_decision_for_the_cheapest_slots() -> None:
+    from akkudoktoreos.optimization.kernel.tank import TankParams
+
+    problem = _problem(
+        load_wh=np.zeros(4),
+        pv_wh=np.zeros(4),
+        import_price_per_wh=np.array([3e-4, 1e-4, 3e-4, 3e-4]),
+        feed_in_tariff_per_wh=np.zeros(4),
+        heater_enabled=True,
+        heater_power_wh=np.full(4, 3000.0),
+        tank=TankParams(
+            start_c=40.0, volume_l=261.0, heater_power_w=3000.0, efficiency=0.85,
+            min_c=30.0, target_c=48.0, max_c=75.0,
+        ),
+    )
+    assert problem.heater_state is not None
+    assert problem.heater_state.tolist() == [0.0, 1.0, 0.0, 0.0]
