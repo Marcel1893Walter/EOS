@@ -70,6 +70,30 @@ def _series(values: Any, name: str) -> np.ndarray:
     return array
 
 
+def _heater_state(values: Any, slots: int, enabled: bool) -> np.ndarray:
+    """Return a heater decision as float array after checking it.
+
+    Args:
+        values: The heater decision per slot.
+        slots: Number of slots of the planning task.
+        enabled: Whether the heater is part of the task.
+
+    Returns:
+        The decision as float array with one 0 or 1 per slot.
+
+    Raises:
+        ValueError: If the heater is disabled, the length is wrong or a value is not 0 or 1.
+    """
+    if not enabled:
+        raise ValueError("heater_state needs heater_enabled.")
+    state = np.asarray(values, dtype=float)
+    if state.shape != (slots,):
+        raise ValueError(f"heater_state must have {slots} values like pv_wh.")
+    if not np.all(np.isin(state, (0.0, 1.0))):
+        raise ValueError("heater_state values must be 0 or 1.")
+    return state
+
+
 @dataclass(frozen=True, eq=False)
 class PlanningProblem:
     """The given data of a planning task.
@@ -106,6 +130,10 @@ class PlanningProblem:
         growatt_feed_in_tariff_per_wh: Remuneration of the Growatt path when it feeds in [EUR/Wh].
         growatt_switch_state: Fixed switch decision per slot: 0 = Growatt path for self use,
             1 = Growatt path feeds in. None leaves the decision open (not optimized yet).
+        heater_enabled: Whether the electric water heater is part of the task. Off by default.
+        heater_power_wh: Electrical energy of the heater per slot when it is on [Wh].
+        heater_state: Fixed heater decision per slot: 0 = off, 1 = on. None means no heater
+            decision is set; then the heater adds no load.
     """
 
     slot_duration_h: float
@@ -130,6 +158,9 @@ class PlanningProblem:
     pv_growatt_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
     growatt_feed_in_tariff_per_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
     growatt_switch_state: Optional[np.ndarray] = None
+    heater_enabled: bool = False
+    heater_power_wh: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    heater_state: Optional[np.ndarray] = None
 
     def __post_init__(self) -> None:
         """Validate the data and prepare the arrays of the compiled kernel."""
@@ -213,6 +244,16 @@ class PlanningProblem:
                 "growatt_switch_state",
             )
             object.__setattr__(self, "growatt_switch_state", state)
+        object.__setattr__(self, "heater_power_wh", _series(self.heater_power_wh, "heater_power_wh"))
+        if self.heater_enabled:
+            if len(self.heater_power_wh) != slots:
+                raise ValueError(f"heater_power_wh must have {slots} values like pv_wh.")
+            if np.any(self.heater_power_wh < 0):
+                raise ValueError("heater_power_wh cannot be negative.")
+        if self.heater_state is not None:
+            object.__setattr__(
+                self, "heater_state", _heater_state(self.heater_state, slots, self.heater_enabled)
+            )
         object.__setattr__(self, "_kernel_cache", None)
 
     @property

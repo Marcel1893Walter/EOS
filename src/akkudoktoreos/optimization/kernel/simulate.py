@@ -291,6 +291,20 @@ def growatt_switch_effect(
     return problem.pv_wh - fed_in_wh, fed_in_wh * problem.growatt_feed_in_tariff_per_wh
 
 
+def heater_load_wh(problem: PlanningProblem) -> np.ndarray:
+    """Return the electrical load of the water heater per slot [Wh].
+
+    Args:
+        problem: The planning task.
+
+    Returns:
+        Energy per slot [Wh]; zero if the heater is off or has no decision.
+    """
+    if not problem.heater_enabled or problem.heater_state is None:
+        return np.zeros(problem.slots)
+    return problem.heater_state * problem.heater_power_wh
+
+
 def _kernel_arguments(
     problem: PlanningProblem, load: Optional[np.ndarray] = None, plan: Optional[Plan] = None
 ) -> tuple[Any, ...]:
@@ -299,7 +313,7 @@ def _kernel_arguments(
     return (
         data["constants"],
         battery_pv_wh,
-        problem.load_wh if load is None else load,
+        (problem.load_wh if load is None else load) + heater_load_wh(problem),
         problem.import_price_per_wh,
         problem.feed_in_tariff_per_wh,
         data["load_axis"],
