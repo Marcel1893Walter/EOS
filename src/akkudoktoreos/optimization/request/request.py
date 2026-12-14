@@ -36,6 +36,10 @@ from akkudoktoreos.optimization.request.grid import (
     slice_forecasts,
 )
 from akkudoktoreos.optimization.request.task import PlanningTask
+from akkudoktoreos.optimization.request.waterheater import (
+    water_heater_fields,
+    water_heater_temperature,
+)
 from akkudoktoreos.optimization.request.thermal import (
     ThermalDeviceInfo,
     ThermalResolver,
@@ -149,7 +153,13 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
         thermal, warnings = await ThermalResolver(
             grid, self.heat_source_blocks, self.absences
         ).resolve_available()
-        problem = self._problem(grid, devices, forecasts, thermal)
+        water_start, water_warnings = await water_heater_temperature(
+            self.measurement,
+            config.devices.water_heater,
+            grid.observation,
+            settings.measurement_max_age_seconds,
+        )
+        problem = self._problem(grid, devices, forecasts, thermal, water_start)
         search = self._search(devices)
         objective = self._objective(grid, devices, forecasts, thermal, problem, search)
         return PlanningTask(
@@ -177,7 +187,7 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
             ),
             thermal=tuple(thermal),
             appliance_inputs=tuple(devices.appliance_inputs),
-            warnings=tuple(devices.warnings) + tuple(warnings),
+            warnings=tuple(devices.warnings) + tuple(warnings) + tuple(water_warnings),
         )
 
     async def _forecasts(self, grid: TimeGrid) -> Forecasts:
@@ -207,6 +217,7 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
         devices: ElectricDevices,
         forecasts: Forecasts,
         thermal: list[ThermalDeviceInfo],
+        water_start: Optional[float] = None,
     ) -> PlanningProblem:
         """Assemble the planning problem; slot 0 of PV and load is reduced to the part ahead."""
         control = forecasts.control_slots
@@ -251,6 +262,11 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
             first_slot_fraction=fraction,
             direct_marketing=bool(self.config.feedintariff.direct_marketing_enabled),
             **growatt_kwargs,
+            **water_heater_fields(
+                self.config.devices.water_heater,
+                water_start,
+                np.full(control, grid.slot_duration_h) * np.where(np.arange(control) == 0, fraction, 1.0),
+            ),
             tail_pv_wh=forecasts.pv_wh[control:],
             tail_load_wh=forecasts.load_wh[control:],
             tail_import_price_per_wh=forecasts.price_per_wh[control:],

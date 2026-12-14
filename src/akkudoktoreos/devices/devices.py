@@ -18,6 +18,7 @@ from akkudoktoreos.devices.settings.batterysettings import (
     BatteriesCommonSettings,
 )
 from akkudoktoreos.devices.settings.formersettings import move_former_import_limit
+from akkudoktoreos.devices.settings.waterheatersettings import WaterHeaterSettings
 from akkudoktoreos.devices.settings.gridsettings import GridConnectionSettings
 from akkudoktoreos.devices.settings.heatsourcesettings import HeatSourceSettings
 from akkudoktoreos.devices.settings.homeappliancesettings import (
@@ -166,6 +167,18 @@ class DevicesCommonSettings(SettingsBaseModel):
         },
     )
 
+    # Electric water heater with a tank. Planned by the optimizer, nothing is actuated here.
+    water_heater: Optional[WaterHeaterSettings] = Field(
+        default=None,
+        json_schema_extra={
+            "description": (
+                "Electric water heater with a tank. Its temperature is read from "
+                "temperature_measurement_key; the heater decision is planned, not switched."
+            ),
+            "x-scope": [str(ConfigScope.OHMRAKEL42)],
+        },
+    )
+
     # ---- Grid connection ----
     grid_connection: GridConnectionSettings = Field(
         default_factory=GridConnectionSettings,
@@ -212,6 +225,8 @@ class DevicesCommonSettings(SettingsBaseModel):
     def measurement_keys(self) -> list[str]:
         """All measurement keys across all configured devices."""
         keys: list[str] = []
+        if self.water_heater is not None and self.water_heater.temperature_measurement_key:
+            keys.append(self.water_heater.temperature_measurement_key)
         for device_dict in [
             self.batteries,
             self.electric_vehicles,
