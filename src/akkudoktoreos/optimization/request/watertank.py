@@ -23,8 +23,8 @@ WATER_TANK_NAME = "water_tank"
 
 # Price of a Kelvin hour outside the allowed range and below the protection minimum [EUR/Kh].
 # Placeholders until the user sets them; they keep the tank inside its limits.
-TANK_OUT_OF_RANGE_EUR_PER_KH = 1.0
-TANK_PROTECTION_EUR_PER_KH = 1.0
+TANK_OUT_OF_RANGE_EUR_PER_KH = 10
+TANK_PROTECTION_EUR_PER_KH = 10
 
 
 @dataclass(frozen=True)
