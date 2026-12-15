@@ -384,8 +384,6 @@ def solution_frames(
         "elec_price_amt_kwh": (forecasts.price_per_wh[:control] * 1000).tolist(),
         "feed_in_tariff_amt_kwh": (forecasts.tariff_per_wh[:control] * 1000).tolist(),
     }
-    if task.thermal:
-        prediction["weather_air_temp_celcius"] = task.thermal[0].params.outdoor_c.tolist()
     thermal = result.thermal
     for number, info in enumerate(task.thermal):
         hours = info.params.slot_hours
