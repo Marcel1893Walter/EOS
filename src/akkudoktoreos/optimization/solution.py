@@ -299,6 +299,26 @@ def appliance_energy(task: PlanningTask, plan: Plan, index: int) -> np.ndarray:
     return energy
 
 
+def heater_share(heat_w: np.ndarray, full_power_w: np.ndarray) -> np.ndarray:
+    """Return the share of each slot the heater must run at full power to deliver its heat.
+
+    The optimizer plans heat between the levels, which means a share of the slot at one level.
+    Dividing by the full power gives that share as a value between 0 and 1, so a planned
+    194 W at 1250 W full power reads as 0.16 instead of being rounded to "off".
+
+    Args:
+        heat_w: Planned heat per slot [W].
+        full_power_w: Full power per slot [W], 0 where the heater has no full power.
+
+    Returns:
+        The share per slot between 0 and 1.
+    """
+    heat = np.asarray(heat_w, dtype=float)
+    full = np.asarray(full_power_w, dtype=float)
+    share = np.divide(heat, full, out=np.zeros_like(heat), where=full > 0)
+    return np.clip(share, 0.0, 1.0)
+
+
 def solution_frames(
     task: PlanningTask, plan: Plan, result: SimulationResult
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -357,6 +377,7 @@ def solution_frames(
         # Nearest level: 0 off, 1 first level, 2 second level.
         state = np.where(heat < low / 2, 0.0, np.where(heat < (low + high) / 2, 1.0, 2.0))
         frame["heizstab_state"] = state.tolist()
+        frame["heizstab_anteil"] = heater_share(heat, high).tolist()
     # Old solution entities remain usable when their unqualified device is unique.
     if len(task.battery_ids) <= 1:
 
