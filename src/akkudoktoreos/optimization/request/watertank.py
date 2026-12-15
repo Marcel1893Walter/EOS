@@ -92,6 +92,7 @@ def water_tank_device(
         capacity_wh_per_k=np.array([capacity]),
         reference_temperature_c=np.array([settings.target_temperature_c]),
         reference_heat_w=max(end_heat, 0.0),
+        terminal_alt_heat_cost_per_wh=settings.gas_cost_per_kwh_heat / 1000.0,
         blocked=blocked,
         name=WATER_TANK_NAME,
     )

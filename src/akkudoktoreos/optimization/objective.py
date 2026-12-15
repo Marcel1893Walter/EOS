@@ -434,7 +434,10 @@ def heat_value_per_wh(unit: ThermalParams, problem: PlanningProblem, scale: floa
             cops.append(middle / electric)
     if not cops:
         return 0.0
-    return max(float(scale * np.mean(prices) / np.mean(cops)), 0.0)
+    value = max(float(scale * np.mean(prices) / np.mean(cops)), 0.0)
+    if unit.terminal_alt_heat_cost_per_wh is not None:
+        value = min(value, max(scale * unit.terminal_alt_heat_cost_per_wh, 0.0))
+    return value
 
 
 @njit

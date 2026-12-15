@@ -120,6 +120,9 @@ class ThermalParams:
         defrost_electric_w: ``(slots, points)`` part of ``operating_electric_w`` that the
             defrosts add at each point [W]; None without ``frost_physics``.
         defrost_flags: Quality flags of the defrost correction (why it was skipped, if so).
+        terminal_alt_heat_cost_per_wh: Cost of one Wh of heat from an alternative source [EUR/Wh];
+            caps the end value of the stored heat, which then never costs more than that source.
+            None = the end value is priced at the import price only.
     """
 
     initial_temperature_c: np.ndarray
@@ -149,6 +152,7 @@ class ThermalParams:
     defrost_rate_per_hour: Optional[np.ndarray] = None
     defrost_electric_w: Optional[np.ndarray] = None
     defrost_flags: tuple[str, ...] = ()
+    terminal_alt_heat_cost_per_wh: Optional[float] = None
     _arrays: Any = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
