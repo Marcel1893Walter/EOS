@@ -410,7 +410,8 @@ def heat_value_per_wh(unit: ThermalParams, problem: PlanningProblem, scale: floa
     """Return the value of one Wh of stored heat at the end of the horizon [EUR/Wh thermal].
 
     Mean import price (tail forecast if present, else the horizon) divided by the mean
-    coefficient of performance of the last 24 hours of the horizon, times ``scale``. 0 where the
+    coefficient of performance of the last 24 hours of the horizon, times ``scale``. If the
+    alternative heat cost is known, that cost times ``scale`` is used instead. 0 where the
     reference state needs no heat (no heating load) or no slot can run, and never negative.
     """
     if scale == 0.0 or unit.reference_heat_w <= 0.0:
@@ -434,10 +435,11 @@ def heat_value_per_wh(unit: ThermalParams, problem: PlanningProblem, scale: floa
             cops.append(middle / electric)
     if not cops:
         return 0.0
-    value = max(float(scale * np.mean(prices) / np.mean(cops)), 0.0)
     if unit.terminal_alt_heat_cost_per_wh is not None:
-        value = min(value, max(scale * unit.terminal_alt_heat_cost_per_wh, 0.0))
-    return value
+        # The stored heat replaces heat from the alternative source (gas today), so its
+        # value is that source's cost, whatever the electricity price is.
+        return max(scale * unit.terminal_alt_heat_cost_per_wh, 0.0)
+    return max(float(scale * np.mean(prices) / np.mean(cops)), 0.0)
 
 
 @njit
