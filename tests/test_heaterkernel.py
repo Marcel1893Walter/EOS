@@ -92,7 +92,7 @@ def test_negative_heater_energy_is_rejected() -> None:
         )
 
 
-def test_tank_is_blocked_where_grid_power_costs_more_than_gas() -> None:
+def test_tank_is_not_blocked_by_pv_surplus() -> None:
     settings = WaterHeaterSettings(
         enabled=True, device_id="Heizstab", power_w_two_phase=1500.0, power_w_three_phase=3000.0,
         tank_volume_l=261.0, efficiency=1.0, loss_w_per_k=2.5, ambient_c=20.0,
@@ -105,5 +105,5 @@ def test_tank_is_blocked_where_grid_power_costs_more_than_gas() -> None:
         import_price_per_wh=np.array([3.8e-4, 1e-4, 3.8e-4, 3.8e-4]),
     )
     assert info is not None
-    # Slot 1 is cheaper than gas (0.1 vs 0.149 EUR/kWh); the others are not.
-    assert info.params.blocked.tolist() == [True, False, True, True]
+    # No slot is blocked: the optimizer chooses per slot by cost, not by PV surplus.
+    assert info.params.blocked is None or not any(info.params.blocked.tolist())

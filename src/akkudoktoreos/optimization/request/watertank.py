@@ -124,17 +124,14 @@ def water_tank_info(
 ) -> Optional[ThermalDeviceInfo]:
     """Return the tank as a thermal device of the request, or None if it is not planned.
 
-    The heater may run where PV surplus exists or where grid power costs less than heat from
-    the gas boiler. Elsewhere the slot is blocked.
+    The heater is not restricted to PV surplus: every slot may run, and the optimizer chooses
+    per slot by cost (PV, battery or grid electricity against the gas boiler's heat).
     """
     if settings is None or not settings.enabled or start_c is None:
         return None
     hours = np.full(slots, slot_duration_h, dtype=float)
     hours[0] *= first_slot_fraction
-    surplus = np.asarray(pv_wh[:slots], dtype=float) - np.asarray(load_wh[:slots], dtype=float)
-    gas_per_wh = settings.gas_cost_per_kwh_heat / 1000.0
-    blocked = (surplus <= 0) & (np.asarray(import_price_per_wh[:slots]) > gas_per_wh)
-    device = water_tank_device(settings, start_c, hours, blocked=blocked)
+    device = water_tank_device(settings, start_c, hours, blocked=None)
     return ThermalDeviceInfo(
         source_id=settings.device_id,
         zone_id="water_tank",
