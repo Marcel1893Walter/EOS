@@ -16,6 +16,15 @@ WATER_SPECIFIC_HEAT_J_PER_KG_K = 4186.0
 JOULE_PER_KWH = 3_600_000.0
 
 
+
+# Hot water drawn per hour of the day [kWh]: the learned profile of the HA planner
+# (ww_verbrauchsprofil_kwh_h). The planner may already contain a base loss; check before use.
+DEFAULT_DRAW_PROFILE_KWH_H = (
+    0.206, 0.159, 0.149, 0.119, 0.137, 0.045, 0.128, 0.345,
+    0.201, 0.120, 0.232, 0.173, 0.159, 0.244, 0.212, 0.107,
+    0.160, 0.165, 0.194, 0.119, 0.143, 0.173, 0.151, 0.198,
+)
+
 class WaterHeaterSettings(DevicesBaseSettings):
     """Describe an electric storage heater with an off level, two-phase and three-phase level.
 
@@ -70,9 +79,22 @@ class WaterHeaterSettings(DevicesBaseSettings):
         description="Cost of 1 kWh of heat from the gas boiler [EUR/kWh]. Grid power is used "
         "for the heater only when it costs less than this.",
     )
-    temperature_min_c: float = Field(default=10.0, allow_inf_nan=False)
+    temperature_min_c: float = Field(default=37.0, allow_inf_nan=False)
     temperature_max_c: float = Field(default=75.0, allow_inf_nan=False)
     target_temperature_c: float = Field(default=65.0, allow_inf_nan=False)
+    day_reserve_c: float = Field(
+        default=50.0,
+        allow_inf_nan=False,
+        description="Water temperature wanted during the day window, whatever the time of use [°C].",
+    )
+    day_reserve_start_h: int = Field(default=6, ge=0, le=23, description="Start hour of the day window.")
+    day_reserve_end_h: int = Field(default=22, ge=1, le=24, description="End hour of the day window (exclusive).")
+    draw_profile_kwh_h: list[float] = Field(
+        default_factory=lambda: list(DEFAULT_DRAW_PROFILE_KWH_H),
+        min_length=24,
+        max_length=24,
+        description="Hot water drawn in each hour of the day [kWh], index 0 = 00:00 local time.",
+    )
     electric_power_measurement_key: str | None = Field(default=None, json_schema_extra={"examples": [None]})
     temperature_measurement_key: str | None = Field(default=None, json_schema_extra={"examples": [None]})
 
@@ -83,6 +105,12 @@ class WaterHeaterSettings(DevicesBaseSettings):
             raise ValueError("A level power must be greater than zero when the heater is enabled")
         if not self.temperature_min_c < self.target_temperature_c <= self.temperature_max_c:
             raise ValueError("Temperatures must satisfy min < target <= max")
+        if not self.temperature_min_c <= self.day_reserve_c <= self.target_temperature_c:
+            raise ValueError("The day reserve must satisfy min <= reserve <= target")
+        if self.day_reserve_start_h >= self.day_reserve_end_h:
+            raise ValueError("The day window must start before it ends")
+        if any(value < 0 for value in self.draw_profile_kwh_h):
+            raise ValueError("The draw profile must not contain negative values")
         return self
 
     def level_power_w(self) -> tuple[float, float, float]:

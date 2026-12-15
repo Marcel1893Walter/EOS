@@ -168,6 +168,9 @@ class PlanningRequest(ConfigMixin, MeasurementMixin, PredictionMixin, PydanticBa
             forecasts.pv_wh,
             forecasts.load_wh,
             forecasts.price_per_wh,
+            hours_of_day=np.array(
+                [grid.slot_start(slot).hour for slot in range(forecasts.control_slots)], dtype=int
+            ),
         )
         thermal_devices = [*thermal, tank] if tank is not None else list(thermal)
         problem = self._problem(grid, devices, forecasts, thermal_devices, water_start)

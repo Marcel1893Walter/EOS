@@ -42,6 +42,7 @@ def water_tank_device(
     start_c: float,
     slot_hours: np.ndarray,
     blocked: Optional[np.ndarray] = None,
+    hours_of_day: Optional[np.ndarray] = None,
 ) -> WaterTankDevice:
     """Build the one-state thermal device of the tank.
 
@@ -50,6 +51,8 @@ def water_tank_device(
         start_c: Water temperature at the start of the horizon [°C].
         slot_hours: Hours covered by each slot [h].
         blocked: True where the heater must not run, per slot; None = may run.
+        hours_of_day: Local hour (0-23) at the start of each slot. Needed for the hot water draw
+            and the day reserve; None = no draw and the hard minimum in every slot.
 
     Returns:
         The tank device of the planning problem.
@@ -60,6 +63,19 @@ def water_tank_device(
     loss = settings.loss_w_per_k  # [W/K]
     ambient = settings.ambient_c
 
+    # Hot water drawn in each slot [W, average over the slot]. A draw of P watts cools the tank
+    # like an outdoor temperature lower by P / loss, so it enters through the outdoor term.
+    draw_w = np.zeros(slots)
+    in_window = np.zeros(slots, dtype=bool)
+    if hours_of_day is not None:
+        clock_h = np.asarray(hours_of_day, dtype=int) % 24  # local hour per slot, not slot length
+        profile = np.asarray(settings.draw_profile_kwh_h, dtype=float)
+        draw_w = profile[clock_h] * 1000.0
+        in_window = (clock_h >= settings.day_reserve_start_h) & (clock_h < settings.day_reserve_end_h)
+    if np.any(draw_w > 0.0) and loss <= 0:
+        raise ValueError("A hot water draw needs a heat loss greater than zero to be planned.")
+    outdoor = ambient - draw_w / loss if loss > 0 else np.full(slots, ambient)
+
     # Exact step of T' = (Q - loss (T - ambient)) / capacity over one slot.
     if loss > 0:
         decay = np.exp(-loss * hours / capacity)
@@ -69,22 +85,25 @@ def water_tank_device(
         heat_gain = hours / capacity
     a = decay.reshape(slots, 1, 1)
     b = heat_gain.reshape(slots, 1)
-    e = (1.0 - decay).reshape(slots, 1)  # the ambient term, with outdoor = ambient
+    e = (1.0 - decay).reshape(slots, 1)  # the ambient term, with the outdoor term below
 
     level1_heat = settings.power_w_two_phase * settings.efficiency
     level2_heat = settings.power_w_three_phase * settings.efficiency
     points = np.array([[level1_heat, level2_heat]] * slots)
     electric = np.array([[settings.power_w_two_phase, settings.power_w_three_phase]] * slots)
 
+    # The hard minimum holds in every slot; the day reserve raises it inside the day window.
+    comfort_min = np.where(in_window, max(settings.temperature_min_c, settings.day_reserve_c),
+                           settings.temperature_min_c)
     end_heat = loss * (settings.target_temperature_c - ambient)
     params = ThermalParams(
         initial_temperature_c=np.array([start_c]),
         dynamics_a=a,
         dynamics_b=b,
         dynamics_e=e,
-        outdoor_c=np.full(slots, ambient),
+        outdoor_c=outdoor,
         slot_hours=hours,
-        comfort_min_c=np.full(slots, settings.temperature_min_c),
+        comfort_min_c=comfort_min,
         comfort_max_c=np.full(slots, settings.temperature_max_c),
         operating_heat_w=points,
         operating_electric_w=electric,
@@ -98,11 +117,11 @@ def water_tank_device(
     )
     bands = tuple(
         ThermalComfortBand(
-            min_temperature_c=settings.temperature_min_c,
+            min_temperature_c=float(comfort_min[slot]),
             target_temperature_c=settings.target_temperature_c,
             max_temperature_c=settings.temperature_max_c,
         )
-        for _ in range(slots)
+        for slot in range(slots)
     )
     return WaterTankDevice(
         params=params,
@@ -121,6 +140,7 @@ def water_tank_info(
     pv_wh: np.ndarray,
     load_wh: np.ndarray,
     import_price_per_wh: np.ndarray,
+    hours_of_day: Optional[np.ndarray] = None,
 ) -> Optional[ThermalDeviceInfo]:
     """Return the tank as a thermal device of the request, or None if it is not planned.
 
@@ -131,7 +151,7 @@ def water_tank_info(
         return None
     hours = np.full(slots, slot_duration_h, dtype=float)
     hours[0] *= first_slot_fraction
-    device = water_tank_device(settings, start_c, hours, blocked=None)
+    device = water_tank_device(settings, start_c, hours, blocked=None, hours_of_day=hours_of_day)
     return ThermalDeviceInfo(
         source_id=settings.device_id,
         zone_id="water_tank",
