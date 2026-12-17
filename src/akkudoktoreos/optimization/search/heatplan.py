@@ -233,6 +233,8 @@ def plan_heat(
             # The gas heat is bounded by the table's top and costs its price per Wh of heat.
             upper[gas0 + slot] = top[slot]
             cost[gas0 + slot] = hours[slot] * gas_cost
+            # Electric and gas heat share one heater: together they may not exceed its top.
+            inequality.add([(q0 + slot, 1.0), (gas0 + slot, 1.0)], top[slot])
         if runnable:
             top_level = n_levels - 1
             # The price of the energy of a full start, per unit ramp (energy only costs).
