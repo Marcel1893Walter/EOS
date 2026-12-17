@@ -460,6 +460,7 @@ def run_thermal(
     temperature0: np.ndarray,
     previous_share: float,
     heat_w: np.ndarray,
+    gas_w: np.ndarray,
     temperatures: np.ndarray,
     electric_wh: np.ndarray,
     share: np.ndarray,
@@ -471,7 +472,9 @@ def run_thermal(
         start_slot: First simulated slot.
         temperature0: Temperatures at the start of ``start_slot``.
         previous_share: Run share of the slot before ``start_slot``.
-        heat_w: Heat power per slot of the whole horizon [W].
+        heat_w: Electric heat power per slot of the whole horizon [W]; it alone draws power.
+        gas_w: Gas heat power per slot of the whole horizon [W]; it warms the device in the
+            dynamics but draws no electric energy.
         temperatures: Result ``(slots - start_slot + 1, n)``, temperatures at the start of each
             simulated slot and after the last one.
         electric_wh: Result ``(slots - start_slot,)``, electric energy per slot [Wh].
@@ -495,6 +498,9 @@ def run_thermal(
         energy, supported = thermal_step(data, slot, current, heat_w[slot], previous, following)
         if not supported and status == 0:
             status = slot + 1
+        if gas_w[slot] != 0.0:
+            # The temperatures see the total heat; the electricity above stays electric only.
+            thermal_step(data, slot, current, heat_w[slot] + gas_w[slot], previous, following)
         for i in range(states):
             temperatures[index + 1, i] = following[i]
         electric_wh[index] = energy

@@ -334,7 +334,7 @@ class MoveContext:
         )
         if found is None:
             return None
-        heat, self.clipped_slots = found
+        heat, self.clipped_slots, _ = found  # the gas heat joins the plan in step 3
         if unit.unsupported_heat(heat).any():  # the simulation cannot take it: no candidate
             logger.warning("The heat plan of device {} is not finite or above the table.", device)
             return None

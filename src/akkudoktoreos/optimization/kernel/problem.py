@@ -339,6 +339,9 @@ class Plan:
         thermal_heat_w: Heat power per thermal device and slot [W], shape ``(devices, slots)``;
             0 or a value of the operating table of the slot. Absent (empty) without thermal
             devices.
+        thermal_gas_w: Heat power per thermal device and slot from the gas alternative [W],
+            shape ``(devices, slots)``. It warms the device but draws no electricity. Empty
+            means no gas heat (zeros).
         growatt_switch_state: Growatt switch decision per slot, shape ``(slots,)``: 0 = Growatt
             path for self use, 1 = Growatt path feeds in. None uses the state of the problem
             (fixed input). Needs the switch enabled in the problem.
@@ -351,6 +354,7 @@ class Plan:
     vehicle_charge: np.ndarray
     appliance_starts: np.ndarray
     thermal_heat_w: np.ndarray = field(default_factory=lambda: np.zeros((0, 0)))
+    thermal_gas_w: np.ndarray = field(default_factory=lambda: np.zeros((0, 0)))
     growatt_switch_state: Optional[np.ndarray] = None
 
     def copy(self) -> "Plan":
@@ -364,6 +368,7 @@ class Plan:
             vehicle_charge=self.vehicle_charge.copy(),
             appliance_starts=self.appliance_starts.copy(),
             thermal_heat_w=self.thermal_heat_w.copy(),
+            thermal_gas_w=self.thermal_gas_w.copy(),
             growatt_switch_state=switch,
         )
 
@@ -381,6 +386,7 @@ class Plan:
             vehicle_charge=np.zeros((len(problem.vehicles), slots)),
             appliance_starts=np.full((len(problem.appliances), cycles), -1, dtype=np.int64),
             thermal_heat_w=np.zeros((len(problem.thermal), slots)),
+            thermal_gas_w=np.zeros((len(problem.thermal), slots)),
         )
 
     def validate(self, problem: PlanningProblem) -> None:
@@ -408,6 +414,11 @@ class Plan:
                 )
         elif np.size(self.thermal_heat_w):
             raise ValueError("thermal_heat_w must be empty without thermal devices.")
+        gas = np.shape(self.thermal_gas_w)
+        if np.size(self.thermal_gas_w) and gas != (len(problem.thermal), slots):
+            raise ValueError(
+                f"thermal_gas_w has shape {gas}, expected {(len(problem.thermal), slots)}."
+            )
         if self.growatt_switch_state is not None:
             _switch_state(
                 self.growatt_switch_state,

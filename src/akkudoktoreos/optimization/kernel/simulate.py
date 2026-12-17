@@ -207,12 +207,17 @@ def simulate_thermal(
     for device, unit in enumerate(problem.thermal):
         trajectory = np.zeros((length + 1, unit.states))
         heat_row = np.ascontiguousarray(plan.thermal_heat_w[device], dtype=float)
+        if np.size(plan.thermal_gas_w):
+            gas_row = np.ascontiguousarray(plan.thermal_gas_w[device], dtype=float)
+        else:
+            gas_row = np.zeros(slots)
         status = thm.run_thermal(
             unit.arrays(),
             start_slot,
             np.ascontiguousarray(start.temperature_c[device], dtype=float),
             start.share[device],
             heat_row,
+            gas_row,
             trajectory,
             electric[device],
             share[device],

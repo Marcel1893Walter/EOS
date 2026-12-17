@@ -154,7 +154,8 @@ def plan_heat(
     protection_price: float,
     heat_value_per_wh: float,
     time_limit_s: Optional[float] = None,
-) -> Optional[tuple[np.ndarray, int]]:
+    gas: bool = False,
+) -> Optional[tuple[np.ndarray, int, np.ndarray]]:
     """Return the heat plan that minimises the linear program of the module [W].
 
     Args:
@@ -167,13 +168,16 @@ def plan_heat(
         heat_value_per_wh: End value per Wh of heat below the reference state [EUR/Wh].
         time_limit_s: Time the solver may take [s], the rest of the budget of the search; None
             for no limit.
+        gas: Whether the gas alternative may add heat in every slot. Its heat costs
+            ``unit.terminal_alt_heat_cost_per_wh`` per Wh of heat and draws no electricity.
+            Without the alternative cost there is no gas option.
 
     Returns:
-        ``(heat, clipped)``: the heat per slot cut back to what the device can do
-        (``clip_heat_plan``) and the number of slots that cut changed (the hull of the electric
-        power limit lies below the table), or None if the device can never run or the solver
-        fails, also for non-finite input or an exception of the solver (logged as a warning, the
-        plan is kept).
+        ``(heat, clipped, gas_heat)``: the electric heat per slot cut back to what the device can
+        do (``clip_heat_plan``), the number of slots that cut changed (the hull of the electric
+        power limit lies below the table) and the gas heat per slot [W], zeros without the gas
+        option. None if the device can never run or the solver fails, also for non-finite input
+        or an exception of the solver (logged as a warning, the plan is kept).
     """
     slots = unit.slots
     states = unit.states
@@ -193,7 +197,10 @@ def plan_heat(
     tiered = unit.tiered
     t0 = (8 if tiered else 6) * slots
     short0 = t0 + states * slots
-    count = short0 + states
+    gas0 = short0 + states
+    use_gas = gas and unit.terminal_alt_heat_cost_per_wh is not None
+    gas_cost = float(unit.terminal_alt_heat_cost_per_wh or 0.0)
+    count = gas0 + (slots if use_gas else 0)
     cost = np.zeros(count)
     lower = np.zeros(count)
     upper = np.full(count, np.inf)
@@ -222,6 +229,10 @@ def plan_heat(
         for slope, intercept in hull_segments(hull):
             inequality.add([(q0 + slot, slope), (z0 + slot, -1.0)], -intercept)
         upper[s0 + slot] = top[slot] / first[slot]
+        if use_gas:
+            # The gas heat is bounded by the table's top and costs its price per Wh of heat.
+            upper[gas0 + slot] = top[slot]
+            cost[gas0 + slot] = hours[slot] * gas_cost
         if runnable:
             top_level = n_levels - 1
             # The price of the energy of a full start, per unit ramp (energy only costs).
@@ -253,6 +264,8 @@ def plan_heat(
         # Dynamics: T[i, t] = sum_j A[t, i, j] T[j, t-1] + B[t, i] Q[t] + E[t, i] T_out[t].
         for state in range(states):
             entries = [(t0 + state * slots + slot, 1.0), (q0 + slot, -unit.dynamics_b[slot, state])]
+            if use_gas:
+                entries.append((gas0 + slot, -unit.dynamics_b[slot, state]))
             right = unit.dynamics_e[slot, state] * unit.outdoor_c[slot]
             for other in range(states):
                 factor = unit.dynamics_a[slot, state, other]
@@ -326,5 +339,9 @@ def plan_heat(
         return None
     heat = np.clip(result.x[q0 : q0 + slots], 0.0, top)
     heat[heat < DUST_HEAT_W] = 0.0
+    gas_heat = np.zeros(slots)
+    if use_gas:
+        gas_heat = np.clip(result.x[gas0 : gas0 + slots], 0.0, top)
+        gas_heat[gas_heat < DUST_HEAT_W] = 0.0
     clipped = clip_heat_plan(unit, heat)
-    return clipped, int(np.count_nonzero(np.abs(clipped - heat) > 1e-6))
+    return clipped, int(np.count_nonzero(np.abs(clipped - heat) > 1e-6)), gas_heat
