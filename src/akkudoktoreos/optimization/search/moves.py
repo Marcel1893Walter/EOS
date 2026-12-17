@@ -331,15 +331,19 @@ class MoveContext:
             protection_price=protection_price,
             heat_value_per_wh=self.objective.heat_value_per_wh(device),
             time_limit_s=time_limit_s,
+            gas=True,
         )
         if found is None:
             return None
-        heat, self.clipped_slots, _ = found  # the gas heat joins the plan in step 3
+        heat, self.clipped_slots, gas_heat = found
         if unit.unsupported_heat(heat).any():  # the simulation cannot take it: no candidate
             logger.warning("The heat plan of device {} is not finite or above the table.", device)
             return None
         candidate = plan.copy()
         candidate.thermal_heat_w[device] = heat
+        if np.size(candidate.thermal_gas_w) == 0:
+            candidate.thermal_gas_w = np.zeros(candidate.thermal_heat_w.shape)
+        candidate.thermal_gas_w[device] = gas_heat
         return candidate
 
     def _add_end_value(self, curve: np.ndarray, final_soc: np.ndarray) -> None:
