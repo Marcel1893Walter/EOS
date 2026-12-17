@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import numpy as np
+import pytest
 from test_thermalsearch import band, small_house
 
 from akkudoktoreos.optimization.objective import ObjectiveSettings
@@ -72,3 +73,29 @@ def test_gas_is_ignored_without_an_alternative_cost() -> None:
     """A unit without an alternative heat cost has no gas option, even if asked."""
     _, gas_heat = _solve(None, gas=True)
     assert np.allclose(gas_heat, 0.0)
+
+
+def test_gas_heat_is_priced_per_wh_of_heat() -> None:
+    """The gas cost of a plan is its gas heat in Wh times the alternative price per Wh."""
+    from dataclasses import replace as dc_replace
+
+    from akkudoktoreos.optimization.kernel import Plan
+    from akkudoktoreos.optimization.objective import Objective
+
+    slots = 8
+    problem, _ = small_house(
+        slots,
+        -8.0,
+        [band(21.0, 23.0)] * slots,
+        np.full(slots, ELECTRIC_PRICE_PER_WH),
+        temperature=[21.5, 21.5],
+    )
+    price = 1e-4
+    unit = replace(problem.thermal[0], terminal_alt_heat_cost_per_wh=price)
+    problem = dc_replace(problem, thermal=(unit,))
+    objective = Objective(problem, ObjectiveSettings())
+    plan = Plan.idle(problem)
+    plan.thermal_gas_w[0, :] = 100.0
+    expected = float(np.sum(100.0 * unit.slot_hours)) * price
+    assert objective.thermal_gas_eur(plan) == pytest.approx(expected)
+    assert objective.thermal_gas_eur(Plan.idle(problem)) == pytest.approx(0.0)

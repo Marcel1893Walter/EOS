@@ -141,6 +141,7 @@ def _first_changed_slot(old: Plan, new: Plan) -> Optional[int]:
         "battery_export",
         "vehicle_charge",
         "thermal_heat_w",
+        "thermal_gas_w",
     ):
         before, after = getattr(old, name), getattr(new, name)
         if before.size:

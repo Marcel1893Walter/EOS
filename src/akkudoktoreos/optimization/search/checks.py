@@ -266,6 +266,7 @@ def repair_plan(
         vehicle_charge=np.array(plan.vehicle_charge, dtype=float),
         appliance_starts=np.array(plan.appliance_starts, dtype=np.int64),
         thermal_heat_w=np.array(plan.thermal_heat_w, dtype=float),
+        thermal_gas_w=np.array(plan.thermal_gas_w, dtype=float),
     )
     for device, heat_pump in enumerate(problem.thermal):
         repaired.thermal_heat_w[device] = clip_heat_plan(heat_pump, repaired.thermal_heat_w[device])

@@ -409,6 +409,8 @@ def solution_frames(
     for number, info in enumerate(task.thermal):
         hours = info.params.slot_hours
         prediction[f"{info.source_id}_planned_heat_w"] = plan.thermal_heat_w[number].tolist()
+        if np.size(plan.thermal_gas_w):
+            prediction[f"{info.source_id}_planned_gas_heat_w"] = plan.thermal_gas_w[number].tolist()
         if info.presence_probability is not None:
             prediction[f"{info.source_id}_presence_probability"] = pd.Series(
                 info.presence_probability, index=index, dtype=object

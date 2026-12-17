@@ -88,6 +88,7 @@ def shift_plan(
             "battery_export",
             "vehicle_charge",
             "thermal_heat_w",
+            "thermal_gas_w",
         ):
             target = getattr(plan, name)
             source = np.asarray(getattr(previous, name))

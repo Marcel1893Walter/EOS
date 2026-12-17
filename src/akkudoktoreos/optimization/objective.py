@@ -240,6 +240,7 @@ class ObjectiveBreakdown:
     heat_terminal_eur: float = 0.0
     vehicle_value_eur: float = 0.0
     reserve_penalty_eur: float = 0.0
+    heat_gas_eur: float = 0.0
 
 
 @dataclass(frozen=True, eq=False)
@@ -1122,6 +1123,18 @@ class Objective:
         thermal = self.settings.thermal
         return thermal.comfort_eur_per_kh, thermal.protection_eur_per_kh
 
+    def thermal_gas_eur(self, plan: Plan) -> float:
+        """Return the cost of the gas heat of a plan [EUR]: its price per Wh of heat times the Wh."""
+        if not np.size(plan.thermal_gas_w):
+            return 0.0
+        total = 0.0
+        for device, unit in enumerate(self.problem.thermal):
+            price = unit.terminal_alt_heat_cost_per_wh
+            if price is None:
+                continue
+            total += float(np.sum(np.asarray(plan.thermal_gas_w[device]) * unit.slot_hours)) * price
+        return total
+
     def thermal_penalties(self, thermal: ThermalResult) -> tuple[float, float, float]:
         """Return the comfort, protection and end value parts of a thermal result [EUR].
 
@@ -1282,10 +1295,11 @@ class Objective:
         )
         objective_parts(*call)
         total = float(parts[P_TOTAL])
-        comfort = protection = terminal = 0.0
+        comfort = protection = terminal = gas = 0.0
         if result.thermal is not None:
             comfort, protection, terminal = self.thermal_penalties(result.thermal)
-            total += comfort + protection + terminal
+            gas = self.thermal_gas_eur(plan)
+            total += comfort + protection + terminal + gas
         return ObjectiveBreakdown(
             balance_eur=float(parts[P_BALANCE]),
             terminal_value_eur=float(parts[P_TERMINAL]),
@@ -1297,6 +1311,7 @@ class Objective:
             comfort_penalty_eur=comfort,
             protection_penalty_eur=protection,
             heat_terminal_eur=terminal,
+            heat_gas_eur=gas,
             vehicle_value_eur=float(parts[P_VEHICLE_VALUE]),
             reserve_penalty_eur=float(parts[P_RESERVE]),
         )
@@ -1353,7 +1368,8 @@ class Objective:
             # The plans share their heat plans, so their thermal parts are equal.
             shared = self.thermal_penalties(simulate_thermal(problem, plans[0]))
             comfort[:], protection[:], terminal[:] = shared
-            total += sum(shared)
+            # The batch has no field for the gas cost; it enters the total only.
+            total += sum(shared) + self.thermal_gas_eur(plans[0])
         return ObjectiveBatch(
             balance_eur=parts[:, P_BALANCE].copy(),
             terminal_value_eur=parts[:, P_TERMINAL].copy(),
