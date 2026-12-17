@@ -854,6 +854,27 @@ def terminal_value_of(
             f"Tail shortened: requested {requested:g} h, effective {effective:g} h "
             f"(limited by {cause}); the continuation value starts at the tail end."
         )
+    if curve is not None and not curve.empty:
+        logger.info(
+            "Terminal value curve: %d breakpoints, energy %.0f to %.0f Wh, value %.4f to %.4f EUR, residual %.0f Wh",
+            len(curve.energy_wh),
+            float(curve.energy_wh[0]),
+            float(curve.energy_wh[-1]),
+            float(curve.value_eur[0]),
+            float(curve.value_eur[-1]),
+            curve.residual_energy_wh,
+        )
+        for index in np.linspace(0, len(curve.energy_wh) - 1, num=min(12, len(curve.energy_wh))).astype(int):
+            logger.info(
+                "Terminal value curve point: %.0f Wh -> %.4f EUR",
+                float(curve.energy_wh[index]),
+                float(curve.value_eur[index]),
+            )
+    if plan:
+        counts: dict[str, int] = {}
+        for row in plan:
+            counts[row.action] = counts.get(row.action, 0) + 1
+        logger.info("Tail plan over %d slots: %s", len(plan), counts)
     return TerminalValueReport(
         control_horizon_hours=control_hours,
         requested_tail_hours=requested,
