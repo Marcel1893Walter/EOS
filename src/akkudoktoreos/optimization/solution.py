@@ -34,6 +34,7 @@ sets and its check, ``optimization.search``); if such a plan reaches this module
 ``ValueError`` names the slot as a safeguard; no mode is guessed.
 """
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -81,6 +82,9 @@ PLAN_SOURCE = "EOS OHMRAKEL42 optimizer"
 
 # ---------------------------------------------------------------------------------------
 # The mapping of controls to operation modes
+
+
+logger = logging.getLogger(__name__)
 
 
 def battery_operation(
@@ -946,6 +950,12 @@ def build_outcome(
         warm_started=warm_started,
         terminal_value=terminal_value,
         warnings=[*task.warnings, *vehicle_target_warnings(task, result)],
+    )
+    logger.info(
+        "Terminal value check: credited %.4f EUR for %.1f Wh battery energy at the control end (total objective %.4f EUR)",
+        breakdown.terminal_value_eur,
+        terminal_value.battery_energy_wh if terminal_value is not None else float('nan'),
+        breakdown.total_eur,
     )
     return PlanningOutcome(
         task=task,
