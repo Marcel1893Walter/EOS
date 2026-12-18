@@ -520,6 +520,25 @@ class DeviceSearch:
                             round(heat_wh, 1),
                             round(gas_wh, 1),
                         )
+                        current = self._breakdown
+                        logger.info(
+                            "Thermal guard parts [EUR] candidate: balance {}, battery end {}, "
+                            "comfort {}, protection {}, heat end {}, gas {} | "
+                            "current: balance {}, battery end {}, comfort {}, protection {}, "
+                            "heat end {}, gas {}",
+                            round(breakdown.balance_eur, 6),
+                            round(breakdown.terminal_value_eur, 6),
+                            round(breakdown.comfort_penalty_eur, 6),
+                            round(breakdown.protection_penalty_eur, 6),
+                            round(breakdown.heat_terminal_eur, 6),
+                            round(breakdown.heat_gas_eur, 6),
+                            round(current.balance_eur, 6),
+                            round(current.terminal_value_eur, 6),
+                            round(current.comfort_penalty_eur, 6),
+                            round(current.protection_penalty_eur, 6),
+                            round(current.heat_terminal_eur, 6),
+                            round(current.heat_gas_eur, 6),
+                        )
                     if breakdown.total_eur < self._breakdown.total_eur - eps:
                         self._plan, self._sim, self._breakdown = candidate, result, breakdown
                         self._version += 1
