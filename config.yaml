@@ -6,7 +6,7 @@
 # the root directory (no add-on folder as usual).
 
 name: "Akkudoktor-EOS Growatt-Test"
-version: "0.4.0rc7.19"
+version: "0.4.0rc7.20"
 slug: "eos_growatt"
 description: "Akkudoktor-EOS Testbuild mit Growatt-Umschaltung (Fork)"
 url: "https://github.com/Marcel1893Walter/EOS"

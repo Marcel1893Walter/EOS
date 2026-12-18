@@ -539,6 +539,7 @@ class DeviceSearch:
                             round(current.heat_terminal_eur, 6),
                             round(current.heat_gas_eur, 6),
                         )
+                        self._discharge_probe()
                     if breakdown.total_eur < self._breakdown.total_eur - eps:
                         self._plan, self._sim, self._breakdown = candidate, result, breakdown
                         self._version += 1
@@ -557,6 +558,31 @@ class DeviceSearch:
             self._count(self._stats.accepted if accepted else self._stats.rejected, kind)
         self._add_time("guard", time.perf_counter() - clock)
         return accepted
+
+    def _discharge_probe(self) -> None:
+        """Log what full battery discharge in all grid-import slots would cost (logging only)."""
+        if not self.problem.batteries:
+            return
+        levels = self.settings.discharge_levels_of(0)
+        imports = self._sim.grid_import_wh > 1.0
+        if not levels or not imports.any():
+            return
+        trial = self._plan.copy()
+        trial.battery_discharge_limit[0, imports] = levels[-1]
+        result = simulate(self.problem, trial)
+        breakdown = self.objective.evaluate(trial, result)
+        logger.info(
+            "Discharge probe: {} grid-import slots, ceiling {}, total {} EUR vs current {} EUR, "
+            "balance {} vs {} EUR, battery end {} vs {} EUR",
+            int(imports.sum()),
+            round(float(levels[-1]), 4),
+            round(breakdown.total_eur, 6),
+            round(self._breakdown.total_eur, 6),
+            round(breakdown.balance_eur, 6),
+            round(self._breakdown.balance_eur, 6),
+            round(breakdown.terminal_value_eur, 6),
+            round(self._breakdown.terminal_value_eur, 6),
+        )
 
     # ------------------------------------------------------------------ moves
 
