@@ -344,6 +344,12 @@ class MoveContext:
         if found is None:
             return None
         heat, self.clipped_slots, gas_heat = found
+        logger.info(
+            "Heat plan of device {}: electric {} Wh, gas {} Wh",
+            device,
+            round(float(np.sum(heat * unit.slot_hours)), 1),
+            round(float(np.sum(gas_heat * unit.slot_hours)), 1),
+        )
         if unit.unsupported_heat(heat).any():  # the simulation cannot take it: no candidate
             logger.warning("The heat plan of device {} is not finite or above the table.", device)
             return None

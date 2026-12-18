@@ -503,6 +503,23 @@ class DeviceSearch:
                     result.import_excess_wh > self._sim.import_excess_wh + 1e-6
                 ):
                     breakdown = self.objective.evaluate(candidate, result)
+                    if kind == "thermal":
+                        gas_wh = (
+                            float(np.sum(candidate.thermal_gas_w)) * self.problem.slot_duration_h
+                            if np.size(candidate.thermal_gas_w)
+                            else 0.0
+                        )
+                        heat_wh = (
+                            float(np.sum(candidate.thermal_heat_w)) * self.problem.slot_duration_h
+                        )
+                        logger.info(
+                            "Thermal guard: candidate {} EUR, current {} EUR, "
+                            "electric heat {} Wh, gas heat {} Wh",
+                            round(breakdown.total_eur, 6),
+                            round(self._breakdown.total_eur, 6),
+                            round(heat_wh, 1),
+                            round(gas_wh, 1),
+                        )
                     if breakdown.total_eur < self._breakdown.total_eur - eps:
                         self._plan, self._sim, self._breakdown = candidate, result, breakdown
                         self._version += 1
