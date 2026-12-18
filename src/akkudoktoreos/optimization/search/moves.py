@@ -321,6 +321,11 @@ class MoveContext:
             final_soc,
         )
         self._add_end_value(curve, final_soc)
+        logger.info(
+            "Heat cost curve of device {} at the top level per slot: {}",
+            device,
+            np.round(curve[:, -1, :], 6).tolist(),
+        )
         comfort_price, protection_price = self.objective.thermal_prices()
         found = heatplan.plan_heat(
             unit,
