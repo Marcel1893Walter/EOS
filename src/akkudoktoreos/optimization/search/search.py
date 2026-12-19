@@ -274,7 +274,7 @@ class DeviceSearch:
         self._stats = SearchStats()
         self._deadline: Optional[float] = None
         self._order_name = "batteries_first"
-        self._run = 0
+        self._trace_run = 0
 
     # ------------------------------------------------------------------ public
 
@@ -297,7 +297,7 @@ class DeviceSearch:
             The best plan, its objective, the statistics and the trace.
         """
         clock = time.perf_counter()
-        self._run = next(_RUNS)
+        self._trace_run = next(_RUNS)
         settings = self.settings
         deadline = None if settings.time_budget_s is None else clock + settings.time_budget_s
         warm = None if start is None else repair_plan(self.problem, start, self.space, settings)
@@ -343,7 +343,7 @@ class DeviceSearch:
             DeviceSearch(self.problem, self.objective, self.space, settings) for _ in starts[1:]
         ]
         for search in searches:
-            search._run = self._run
+            search._trace_run = self._trace_run
         if len(starts) == 1:
             outcomes = [self._search_from(*starts[0], deadline)]
         else:
@@ -370,7 +370,7 @@ class DeviceSearch:
                 DeviceSearch(self.problem, self.objective, self.space, fine) for _ in orders
             ]
             for refiner in refiners:
-                refiner._run = self._run
+                refiner._trace_run = self._trace_run
             with ThreadPoolExecutor(max_workers=len(refiners)) as pool:
                 futures = [
                     pool.submit(search._search_from, best.plan, order, (), deadline)
@@ -640,7 +640,7 @@ class DeviceSearch:
 
     def _log(self, event: str, **fields: object) -> None:
         """Log one decision of the search as ``TRACE <event> run=<n> key=value ...``."""
-        logger.info("TRACE {} run={} {}", event, self._run, _kv(fields))
+        logger.info("TRACE {} run={} {}", event, self._trace_run, _kv(fields))
 
     def _move_log(self, kind: str, index: str, outcome: str) -> None:
         """Log a move that gave no candidate, so that no move disappears silently."""
