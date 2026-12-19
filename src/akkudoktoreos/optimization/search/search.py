@@ -44,6 +44,70 @@ STOP_CONVERGED = "converged"
 STOP_MAX_PASSES = "max_passes"
 STOP_TIME = "time"
 
+# Every search run gets a number; all TRACE lines of a run carry it.
+_RUNS = itertools.count(1)
+# Slots whose battery is probed in the final report, largest grid import first.
+PROBE_SLOTS = 24
+
+
+def _kv(fields: dict[str, object]) -> str:
+    """Format trace fields as ``key=value`` pairs."""
+    return " ".join(f"{key}={value}" for key, value in fields.items())
+
+
+def _counts(table: dict[str, int]) -> str:
+    """Format a count table as ``kind:count`` pairs."""
+    return ",".join(f"{key}:{value}" for key, value in sorted(table.items())) or "-"
+
+
+def _part_values(breakdown: ObjectiveBreakdown) -> dict[str, float]:
+    """Return every part of an objective by name [EUR]."""
+    return {
+        "balance": breakdown.balance_eur,
+        "terminal": breakdown.terminal_value_eur,
+        "comfort": breakdown.comfort_penalty_eur,
+        "protect": breakdown.protection_penalty_eur,
+        "heat_end": breakdown.heat_terminal_eur,
+        "gas": breakdown.heat_gas_eur,
+        "reserve": breakdown.reserve_penalty_eur,
+        "import_limit": breakdown.import_limit_penalty_eur,
+        "ac_break_even": breakdown.ac_break_even_penalty_eur,
+        "vehicle_target": breakdown.vehicle_target_penalty_eur,
+        "full_charge": breakdown.full_charge_penalty_eur,
+        "vehicle_value": breakdown.vehicle_value_eur,
+    }
+
+
+def _parts(prefix: str, breakdown: ObjectiveBreakdown) -> dict[str, object]:
+    """Return the parts of an objective as trace fields with a prefix [EUR].
+
+    Balance and terminal value are always there; a part that is zero is left out.
+    """
+    return {
+        f"{prefix}_{name}": round(value, 6)
+        for name, value in _part_values(breakdown).items()
+        if name in ("balance", "terminal") or value != 0.0
+    }
+
+
+def _part_deltas(base: ObjectiveBreakdown, trial: ObjectiveBreakdown) -> dict[str, object]:
+    """Return the change of every part from base to trial as trace fields [EUR].
+
+    Balance and terminal value are always there; a part that did not change is left out.
+    """
+    before, after = _part_values(base), _part_values(trial)
+    return {
+        f"d_{name}": round(after[name] - before[name], 6)
+        for name in after
+        if name in ("balance", "terminal") or abs(after[name] - before[name]) > 1e-9
+    }
+
+
+def _cell(array: np.ndarray, row: int, slot: int) -> float:
+    """Return one value of a device array (devices, slots) or of a slot array (slots,)."""
+    values = np.asarray(array)
+    return float(values[row, slot]) if values.ndim == 2 else float(values[slot])
+
 
 @dataclass(frozen=True)
 class DeviceRef:
@@ -210,6 +274,7 @@ class DeviceSearch:
         self._stats = SearchStats()
         self._deadline: Optional[float] = None
         self._order_name = "batteries_first"
+        self._run = 0
 
     # ------------------------------------------------------------------ public
 
@@ -232,6 +297,7 @@ class DeviceSearch:
             The best plan, its objective, the statistics and the trace.
         """
         clock = time.perf_counter()
+        self._run = next(_RUNS)
         settings = self.settings
         deadline = None if settings.time_budget_s is None else clock + settings.time_budget_s
         warm = None if start is None else repair_plan(self.problem, start, self.space, settings)
@@ -276,6 +342,8 @@ class DeviceSearch:
         searches = [self] + [
             DeviceSearch(self.problem, self.objective, self.space, settings) for _ in starts[1:]
         ]
+        for search in searches:
+            search._run = self._run
         if len(starts) == 1:
             outcomes = [self._search_from(*starts[0], deadline)]
         else:
@@ -301,6 +369,8 @@ class DeviceSearch:
             refiners = [
                 DeviceSearch(self.problem, self.objective, self.space, fine) for _ in orders
             ]
+            for refiner in refiners:
+                refiner._run = self._run
             with ThreadPoolExecutor(max_workers=len(refiners)) as pool:
                 futures = [
                     pool.submit(search._search_from, best.plan, order, (), deadline)
@@ -357,6 +427,20 @@ class DeviceSearch:
         stats.seconds["total"] = time.perf_counter() - clock
         self._plan, self._sim, self._breakdown = best.plan, best.sim, best.breakdown
         self._trace, self._stats = best.trace, stats
+        self._report(best)
+        self._log(
+            "summary",
+            starts=stats.starts,
+            winner=winner,
+            stop=stats.stop,
+            passes=stats.passes,
+            accepted=_counts(stats.accepted),
+            rejected=_counts(stats.rejected),
+            unchanged=_counts(stats.unchanged),
+            pruned=_counts(stats.pruned),
+            total_eur=round(best.breakdown.total_eur, 6),
+            seconds=round(stats.seconds["total"], 3),
+        )
         return SearchResult(
             plan=best.plan,
             objective=best.breakdown,
@@ -482,14 +566,19 @@ class DeviceSearch:
         a two-cycle between the heat plan and the electric plans is impossible. No holding price
         or round limit is needed for that; the time budget only stops the search early.
         A timed-out heat seed also has to keep the current import excess from growing in any slot.
+        Every decision is logged as a ``TRACE guard`` line, whatever the kind of the move.
         """
         clock = time.perf_counter()
         eps = self.settings.min_improvement_eur
+        current = self._breakdown
         first = _first_changed_slot(self._plan, candidate)
         accepted = False
+        outcome = "unchanged"
+        breakdown: Optional[ObjectiveBreakdown] = None
         if first is None:
             self._count(self._stats.unchanged, kind)
         else:
+            outcome = "pruned"
             promising = True
             if first > 0:
                 promising = (
@@ -499,54 +588,20 @@ class DeviceSearch:
             if promising:
                 result = simulate(self.problem, candidate)
                 self._stats.full_simulations += 1
+                outcome = "import_limit"
                 if not preserve_grid_limit or not np.any(
                     result.import_excess_wh > self._sim.import_excess_wh + 1e-6
                 ):
                     breakdown = self.objective.evaluate(candidate, result)
-                    if kind == "thermal":
-                        gas_wh = (
-                            float(np.sum(candidate.thermal_gas_w)) * self.problem.slot_duration_h
-                            if np.size(candidate.thermal_gas_w)
-                            else 0.0
-                        )
-                        heat_wh = (
-                            float(np.sum(candidate.thermal_heat_w)) * self.problem.slot_duration_h
-                        )
-                        logger.info(
-                            "Thermal guard: candidate {} EUR, current {} EUR, "
-                            "electric heat {} Wh, gas heat {} Wh",
-                            round(breakdown.total_eur, 6),
-                            round(self._breakdown.total_eur, 6),
-                            round(heat_wh, 1),
-                            round(gas_wh, 1),
-                        )
-                        current = self._breakdown
-                        logger.info(
-                            "Thermal guard parts [EUR] candidate: balance {}, battery end {}, "
-                            "comfort {}, protection {}, heat end {}, gas {} | "
-                            "current: balance {}, battery end {}, comfort {}, protection {}, "
-                            "heat end {}, gas {}",
-                            round(breakdown.balance_eur, 6),
-                            round(breakdown.terminal_value_eur, 6),
-                            round(breakdown.comfort_penalty_eur, 6),
-                            round(breakdown.protection_penalty_eur, 6),
-                            round(breakdown.heat_terminal_eur, 6),
-                            round(breakdown.heat_gas_eur, 6),
-                            round(current.balance_eur, 6),
-                            round(current.terminal_value_eur, 6),
-                            round(current.comfort_penalty_eur, 6),
-                            round(current.protection_penalty_eur, 6),
-                            round(current.heat_terminal_eur, 6),
-                            round(current.heat_gas_eur, 6),
-                        )
-                        self._discharge_probe()
-                    if breakdown.total_eur < self._breakdown.total_eur - eps:
+                    if breakdown.total_eur < current.total_eur - eps:
+                        outcome = "accepted"
                         self._plan, self._sim, self._breakdown = candidate, result, breakdown
                         self._version += 1
                         self._trace.append(breakdown.total_eur)
                         accepted = True
                     else:
-                        excess = breakdown.total_eur - self._breakdown.total_eur
+                        outcome = "not_better"
+                        excess = breakdown.total_eur - current.total_eur
                         self._stats.excess_eur[kind] = (
                             self._stats.excess_eur.get(kind, 0.0) + excess
                         )
@@ -556,32 +611,148 @@ class DeviceSearch:
             else:
                 self._count(self._stats.pruned, kind)
             self._count(self._stats.accepted if accepted else self._stats.rejected, kind)
+        self._guard_log(kind, outcome, first, breakdown, current)
         self._add_time("guard", time.perf_counter() - clock)
         return accepted
 
-    def _discharge_probe(self) -> None:
-        """Log what full battery discharge in all grid-import slots would cost (logging only)."""
-        if not self.problem.batteries:
-            return
-        levels = self.settings.discharge_levels_of(0)
-        imports = self._sim.grid_import_wh > 1.0
-        if not levels or not imports.any():
-            return
-        trial = self._plan.copy()
-        trial.battery_discharge_limit[0, imports] = levels[-1]
-        result = simulate(self.problem, trial)
-        breakdown = self.objective.evaluate(trial, result)
-        logger.info(
-            "Discharge probe: {} grid-import slots, ceiling {}, total {} EUR vs current {} EUR, "
-            "balance {} vs {} EUR, battery end {} vs {} EUR",
-            int(imports.sum()),
-            round(float(levels[-1]), 4),
-            round(breakdown.total_eur, 6),
-            round(self._breakdown.total_eur, 6),
-            round(breakdown.balance_eur, 6),
-            round(self._breakdown.balance_eur, 6),
-            round(breakdown.terminal_value_eur, 6),
-            round(self._breakdown.terminal_value_eur, 6),
+    def _guard_log(
+        self,
+        kind: str,
+        outcome: str,
+        first: Optional[int],
+        breakdown: Optional[ObjectiveBreakdown],
+        current: ObjectiveBreakdown,
+    ) -> None:
+        """Log the decision of the guard for one candidate: one line, whatever the kind."""
+        fields: dict[str, object] = {
+            "kind": kind,
+            "order": self._order_name,
+            "outcome": outcome,
+            "first_slot": "-" if first is None else first,
+            "cur_eur": round(current.total_eur, 6),
+        }
+        if breakdown is not None:
+            fields["cand_eur"] = round(breakdown.total_eur, 6)
+            fields["delta_eur"] = round(breakdown.total_eur - current.total_eur, 6)
+            fields.update(_parts("cand", breakdown))
+            fields.update(_parts("cur", current))
+        self._log("guard", **fields)
+
+    def _log(self, event: str, **fields: object) -> None:
+        """Log one decision of the search as ``TRACE <event> run=<n> key=value ...``."""
+        logger.info("TRACE {} run={} {}", event, self._run, _kv(fields))
+
+    def _move_log(self, kind: str, index: str, outcome: str) -> None:
+        """Log a move that gave no candidate, so that no move disappears silently."""
+        self._log("move", kind=kind, index=index, order=self._order_name, outcome=outcome)
+
+    def _report(self, best: "_Outcome") -> None:
+        """Log the decisions behind the final plan: one line per slot and the battery probes.
+
+        Logging only: the plan does not change, and an error here is logged and does not stop the
+        planning.
+        """
+        try:
+            self._report_slots(best)
+        except Exception as exc:
+            logger.warning("TRACE report failed: {}: {}", type(exc).__name__, exc)
+
+    def _report_slots(self, best: "_Outcome") -> None:
+        """Log every slot of the final plan, then probe the slots where the battery idles."""
+        problem = self.problem
+        plan, sim = best.plan, best.sim
+        thermal = sim.thermal
+        batteries = len(problem.batteries)
+        heaters = len(problem.thermal)
+        levels = self.settings.discharge_levels_of(0) if batteries else ()
+        ceiling = float(levels[-1]) if levels else 1.0
+        idle_slots: list[int] = []
+        for slot in range(problem.slots):
+            fields: dict[str, object] = {
+                "t": slot,
+                "price_eur_kwh": round(float(problem.import_price_per_wh[slot]) * 1000.0, 4),
+                "pv_wh": round(float(problem.pv_wh[slot]), 1),
+                "load_wh": round(float(sim.load_wh[slot]), 1),
+                "import_wh": round(float(sim.grid_import_wh[slot]), 1),
+                "export_wh": round(float(sim.grid_export_wh[slot]), 1),
+            }
+            idle = False
+            for battery in range(batteries):
+                unit = problem.batteries[battery]
+                low = unit.min_soc_pct / 100.0 * unit.capacity_wh
+                soc = _cell(sim.soc_wh, battery, slot)
+                discharge = _cell(sim.battery_discharge_ac_wh, battery, slot)
+                fields[f"bat{battery}_soc_wh"] = round(soc, 1)
+                fields[f"bat{battery}_min_wh"] = round(low, 1)
+                fields[f"bat{battery}_ceiling"] = round(
+                    float(plan.battery_discharge_limit[battery, slot]), 4
+                )
+                fields[f"bat{battery}_discharge_wh"] = round(discharge, 1)
+                fields[f"bat{battery}_grid_charge_wh"] = round(
+                    _cell(sim.battery_grid_charge_ac_wh, battery, slot), 1
+                )
+                if battery == 0:
+                    idle = bool(
+                        sim.grid_import_wh[slot] > 1.0 and discharge < 1.0 and soc > low + 1.0
+                    )
+            for device in range(heaters):
+                if thermal is not None:
+                    fields[f"heat{device}_el_wh"] = round(
+                        _cell(thermal.electric_wh, device, slot), 1
+                    )
+                    fields[f"heat{device}_w"] = round(_cell(thermal.heat_w, device, slot), 1)
+                    fields[f"heat{device}_room_c"] = round(
+                        float(thermal.temperature_c[device][slot, 0]), 2
+                    )
+                if np.size(plan.thermal_gas_w):
+                    fields[f"heat{device}_gas_w"] = round(
+                        _cell(plan.thermal_gas_w, device, slot), 1
+                    )
+            fields["idle"] = int(idle)
+            if idle:
+                idle_slots.append(slot)
+            self._log("slot", **fields)
+        self._log(
+            "probes",
+            idle_slots=len(idle_slots),
+            probed=min(len(idle_slots), PROBE_SLOTS),
+            ceiling=round(ceiling, 4),
+        )
+        largest = sorted(idle_slots, key=lambda slot: -float(sim.grid_import_wh[slot]))
+        for slot in largest[:PROBE_SLOTS]:
+            self._probe(best, slot, ceiling)
+        self._log(
+            "end",
+            final_soc_wh=[round(float(value), 1) for value in sim.final_soc_wh],
+            terminal_eur=round(best.breakdown.terminal_value_eur, 6),
+            balance_eur=round(best.breakdown.balance_eur, 6),
+            total_eur=round(best.breakdown.total_eur, 6),
+        )
+
+    def _probe(self, best: "_Outcome", slot: int, ceiling: float) -> None:
+        """Log what one slot of battery discharge (ceiling of the battery) changes in the objective.
+
+        The plan of the search does not change; the probe works on a copy.
+        """
+        problem = self.problem
+        trial = best.plan.copy()
+        trial.battery_discharge_limit[0, slot] = ceiling
+        breakdown = self.objective.evaluate(trial, simulate(problem, trial))
+        base = best.breakdown
+        later = problem.import_price_per_wh[slot + 1 :]
+        unit = problem.batteries[0]
+        self._log(
+            "probe",
+            slot=slot,
+            price_eur_kwh=round(float(problem.import_price_per_wh[slot]) * 1000.0, 4),
+            later_max_eur_kwh=round(float(later.max()) * 1000.0, 4) if later.size else "-",
+            later_min_eur_kwh=round(float(later.min()) * 1000.0, 4) if later.size else "-",
+            import_wh=round(float(best.sim.grid_import_wh[slot]), 1),
+            soc_wh=round(_cell(best.sim.soc_wh, 0, slot), 1),
+            min_wh=round(unit.min_soc_pct / 100.0 * unit.capacity_wh, 1),
+            ceiling=round(ceiling, 4),
+            delta_eur=round(breakdown.total_eur - base.total_eur, 6),
+            **_part_deltas(base, breakdown),
         )
 
     # ------------------------------------------------------------------ moves
@@ -614,14 +785,18 @@ class DeviceSearch:
             if candidate is not None:
                 # A rejected heat plan leaves the plan held: the heat plan stays as it was.
                 self._consider(candidate, "thermal")
-            elif self.problem.thermal[ref.index].heat_limit_w.any():
-                self._count(self._stats.unchanged, "thermal_failed")
-                self._stats.failed_heat_sources.add(ref.index)
+            else:
+                self._move_log("thermal", str(ref.index), "no_candidate")
+                if self.problem.thermal[ref.index].heat_limit_w.any():
+                    self._count(self._stats.unchanged, "thermal_failed")
+                    self._stats.failed_heat_sources.add(ref.index)
         else:
             candidate = self._moves.plan_single(self._plan, self._sim, self._storage_of(ref))
             self._add_time(ref.kind, time.perf_counter() - clock)
             if candidate is not None:
                 self._consider(candidate, ref.kind)
+            else:
+                self._move_log(ref.kind, str(ref.index), "no_candidate")
             if (
                 ref.kind == "vehicle"
                 and self.settings.vehicle_frozen_view
@@ -651,6 +826,7 @@ class DeviceSearch:
         candidate = self._moves.plan_single(frozen, frozen_sim, self._storage_of(ref))
         self._add_time("vehicle", time.perf_counter() - clock)
         if candidate is None:
+            self._move_log("vehicle_frozen", str(ref.index), "no_candidate")
             return
         merged = self._plan.copy()
         merged.vehicle_charge[ref.index] = candidate.vehicle_charge[ref.index]
@@ -715,7 +891,10 @@ class DeviceSearch:
                 self._plan, self._sim, self._storage_of(first), self._storage_of(second)
             )
             self._add_time("pair", time.perf_counter() - clock)
-            if candidate is None or not self._consider(candidate, f"pair_{kind}"):
+            if candidate is None:
+                self._move_log(f"pair_{kind}", f"{first.index}_{second.index}", "no_candidate")
+                break
+            if not self._consider(candidate, f"pair_{kind}"):
                 break
             changed = True
         if not changed:

@@ -183,6 +183,7 @@ def plan_heat(
     states = unit.states
     top = unit.heat_limit_w
     if not np.any(top > RUN_TOLERANCE_W):
+        logger.info("TRACE heat_lp unit={} skipped reason=no_heat_limit", unit.name)
         return None
     hours = unit.slot_hours
     protection = unit.protection_min_c
@@ -346,4 +347,17 @@ def plan_heat(
         gas_heat = np.clip(result.x[gas0 : gas0 + slots], 0.0, top)
         gas_heat[gas_heat < DUST_HEAT_W] = 0.0
     clipped = clip_heat_plan(unit, heat)
-    return clipped, int(np.count_nonzero(np.abs(clipped - heat) > 1e-6)), gas_heat
+    cut = int(np.count_nonzero(np.abs(clipped - heat) > 1e-6))
+    logger.info(
+        "TRACE heat_lp unit={} status={} objective={} iterations={} electric_wh={} gas_wh={} "
+        "end_shortfall_wh={} clipped={}",
+        unit.name,
+        result.status,
+        round(float(result.fun), 6),
+        int(getattr(result, "nit", -1)),
+        round(float(np.sum(clipped * hours)), 1),
+        round(float(np.sum(gas_heat * hours)), 1),
+        np.round(result.x[short0 : short0 + states], 1).tolist(),
+        cut,
+    )
+    return clipped, cut, gas_heat
